@@ -129,11 +129,18 @@ export const createFans = (
     transparent: true,
     depthWrite: false,
   });
+  let detailed = false;
+  let modelFactory: AvatarFactory | undefined;
+  let nextModel = 0;
+  let modelDelay = 0.75;
 
   return {
     targets: fans.map(({ target }) => target),
-    setDetailed: (detailed: boolean) => fans.forEach(({ avatar }) => avatar.setDetailed(detailed)),
-    useModel: (factory: AvatarFactory) => fans.forEach(({ avatar }) => avatar.useModel(factory)),
+    setDetailed: (enabled: boolean) => {
+      detailed = enabled;
+      fans.forEach(({ avatar }) => avatar.setDetailed(enabled));
+    },
+    useModel: (factory: AvatarFactory) => { modelFactory = factory; },
     /** Yaw toward the closest fan in a wide cone in front, for aim assist. */
     aimFrom: (from: Vec2, facing: number) => {
       let best: number | null = null;
@@ -179,6 +186,13 @@ export const createFans = (
       return hits;
     },
     update: (dt: number, time: number) => {
+      if (detailed && modelFactory && nextModel < fans.length) {
+        modelDelay -= dt;
+        if (modelDelay <= 0) {
+          fans[nextModel++].avatar.useModel(modelFactory);
+          modelDelay = 0.25;
+        }
+      }
       for (const fan of fans) {
         const knocked = Math.hypot(fan.knock.x, fan.knock.z) > 0.05;
         if (knocked) {

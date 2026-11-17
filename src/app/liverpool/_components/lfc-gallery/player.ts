@@ -77,7 +77,6 @@ export const createPlayer = (
   let run = false;
   const held = new Set<MoveKey>();
 
-  const furnitureObstacles = furniture.map(({ footprint }) => footprint);
   const blockers = () => [
     ...obstacles,
     ...dynamicObstacles(),
@@ -311,7 +310,7 @@ export const createPlayer = (
     travelTo: (target: Vec2, endYaw: number, instant: boolean, onArrive: () => void) => {
       stand();
       jumpTarget = null;
-      const routeObstacles = [...obstacles, ...furnitureObstacles];
+      const routeObstacles = [...obstacles, ...furniture.map(({ footprint }) => footprint)];
       const end = resolve(target.x, target.z, routeObstacles);
       if (instant) {
         position.x = end.x;

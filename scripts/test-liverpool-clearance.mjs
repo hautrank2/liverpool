@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { test } from "node:test";
-import { Box3, Matrix4, MeshStandardMaterial, Texture, Triangle, Vector3 } from "three";
+import { Box3, Matrix4, MeshStandardMaterial, PerspectiveCamera, Texture, TextureLoader, Triangle, Vector3 } from "three";
 
 registerHooks({
   resolve(specifier, context, nextResolve) {
@@ -17,7 +17,8 @@ globalThis.window = { setTimeout, clearTimeout };
 globalThis.fetch = async () => new Response(null, { status: 503 });
 const { createAnfield } = await import("../src/app/liverpool/_components/lfc-gallery/anfield.ts");
 const { indoorVolumes } = await import("../src/app/liverpool/_components/lfc-gallery/stand-clearance.ts");
-const { ANFIELD_STANDS, anfieldStandPoint, anfieldStandRows } = await import("../src/app/liverpool/_components/lfc-gallery/layout.ts");
+const { ANFIELD_LEVEL, ANFIELD_STANDS, anfieldStandPoint, anfieldStandRows } = await import("../src/app/liverpool/_components/lfc-gallery/layout.ts");
+const { createSurfaces } = await import("../src/app/liverpool/_components/lfc-gallery/surfaces.ts");
 
 test("actual stadium seats, red barriers and roof supports stay outside every indoor room", () => {
   const stadium = createAnfield({ sign: () => new Texture(), banner: () => new Texture(), nextMatch: () => new Texture() },
@@ -70,5 +71,71 @@ test("actual stadium seats, red barriers and roof supports stay outside every in
     }
   } finally {
     stadium.dispose();
+  }
+});
+
+test("Anfield builds one stand per step and keeps rounded seats near the camera", () => {
+  const stadium = createAnfield({ sign: () => new Texture(), banner: () => new Texture(), nextMatch: () => new Texture() },
+    { material: () => new MeshStandardMaterial() }, true);
+  const stands = () => stadium.group.children.filter(({ name }) => name.startsWith("lfc-stand-"));
+  const batches = (stand) => stand.children.filter((object) => object.isInstancedMesh);
+  try {
+    const pitch = stadium.group.getObjectByName("lfc-anfield-turf");
+    assert.equal(pitch.geometry.attributes.position.count / 3, 24);
+    assert.equal(stands().length, 0);
+    for (let index = 0; index < ANFIELD_STANDS.length; index += 1) {
+      assert.equal(stadium.buildNextStand(), index === ANFIELD_STANDS.length - 1);
+      assert.equal(stands().length, index + 1);
+    }
+    assert.ok(stadium.buildNextStand());
+    assert.equal(stands().length, ANFIELD_STANDS.length);
+
+    const camera = new PerspectiveCamera();
+    const view = anfieldStandPoint(ANFIELD_STANDS[0], -10, -2);
+    camera.position.set(view.x, ANFIELD_LEVEL + 2, view.z);
+    stadium.update(0, camera, 40);
+
+    let seatCount = 0;
+    for (const stand of stands()) {
+      const meshes = batches(stand);
+      for (let index = 0; index < meshes.length; index += 2) {
+        const [near, far] = meshes.slice(index, index + 2);
+        assert.equal(near.instanceMatrix, far.instanceMatrix);
+        assert.equal(near.instanceColor, far.instanceColor);
+        assert.notEqual(near.visible, far.visible);
+        assert.ok(near.count <= 120);
+        assert.ok(near.geometry.attributes.position.count / 3 <= 228);
+        seatCount += near.count;
+      }
+    }
+    assert.equal(seatCount, 8728);
+    const rounded = batches(stands()[0]).filter((_, index) => index % 2 === 0);
+    assert.ok(rounded.some((mesh) => mesh.visible));
+    assert.ok(rounded.some((mesh) => !mesh.visible));
+  } finally {
+    stadium.dispose();
+  }
+});
+
+test("broad surfaces keep the tile pattern without requesting detail maps", (context) => {
+  const requested = [];
+  context.mock.method(TextureLoader.prototype, "load", (url) => {
+    requested.push(url);
+    return new Texture();
+  });
+  const surfaces = createSurfaces(8);
+  const tile = surfaces.material("tile");
+  const corridor = surfaces.material("tile");
+  const turf = surfaces.material("turf");
+  const wood = surfaces.material("wood");
+  try {
+    assert.ok(tile.isMeshLambertMaterial && tile.map);
+    assert.equal(corridor.map, tile.map);
+    assert.ok(turf.isMeshBasicMaterial);
+    assert.equal(turf.map, null);
+    assert.deepEqual(requested.map((url) => url.split("/").at(-1)), ["tile-color.jpg", "wood-color.jpg"]);
+  } finally {
+    for (const material of [tile, corridor, turf, wood]) material.dispose();
+    surfaces.dispose();
   }
 });

@@ -181,7 +181,7 @@ export const LfcGallery = ({ fromHarbour }: { fromHarbour: boolean }) => {
         <header className="lfc-header flex h-12 shrink-0 items-center justify-between gap-3 border-b border-border px-3 sm:px-4">
           <div className="flex min-w-0 items-center gap-3">
             <Link
-              href="/liverpool?scene=harbour"
+              href="/?scene=harbour"
               aria-label="Về bến cảng"
               className="rounded-full border border-border p-1.5 text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
             >
@@ -274,7 +274,7 @@ export const LfcGallery = ({ fromHarbour }: { fromHarbour: boolean }) => {
             {ready && nearby && !onPitch && !selected && !previewing && (
               <p
                 className={cn(
-                  "lfc-nearby-hint pointer-events-none absolute left-1/2 z-10 max-w-[calc(100%-6rem)] -translate-x-1/2 truncate rounded-full border border-border bg-background/75 px-3 py-1.5 text-xs backdrop-blur-sm",
+                  "lfc-nearby-hint pointer-events-none absolute left-1/2 z-10 max-w-[calc(100%-6rem)] -translate-x-1/2 truncate rounded-full border border-border bg-background/90 px-3 py-1.5 text-xs",
                   locked ? "top-3" : "top-12",
                 )}
               >
@@ -292,7 +292,7 @@ export const LfcGallery = ({ fromHarbour }: { fromHarbour: boolean }) => {
                   <Button
                     variant="outline"
                     size="sm"
-                    className="lfc-lock-view hidden bg-background/80 backdrop-blur-sm md:inline-flex"
+                    className="lfc-lock-view hidden bg-background dark:bg-background dark:hover:bg-card md:inline-flex"
                     onClick={lock}
                     aria-label="Bật chế độ ngắm"
                     title="Bật chế độ ngắm"
@@ -311,7 +311,7 @@ export const LfcGallery = ({ fromHarbour }: { fromHarbour: boolean }) => {
                       key={destination}
                       variant="outline"
                       size="sm"
-                      className="bg-background/80 backdrop-blur-sm"
+                      className="bg-background dark:bg-background dark:hover:bg-card"
                       onClick={() => walkToStadium(destination)}
                       aria-label={inside ? `Về ${returnLabel.toLowerCase()}` : `Đi đến ${label}`}
                     >
@@ -321,14 +321,14 @@ export const LfcGallery = ({ fromHarbour }: { fromHarbour: boolean }) => {
                   );
                 })}
                 {!locked && (
-                  <Button variant="outline" size="sm" onClick={walkToHarbour} className="bg-background/80 backdrop-blur-sm">
+                  <Button variant="outline" size="sm" onClick={walkToHarbour} className="bg-background dark:bg-background dark:hover:bg-card">
                     <DoorOpen /> Bến cảng
                   </Button>
                 )}
                 <Button
                   variant="outline"
                   size="sm"
-                  className="lfc-reset-view bg-background/80 backdrop-blur-sm"
+                  className="lfc-reset-view bg-background dark:bg-background dark:hover:bg-card"
                   onClick={resetView}
                   aria-label="Về lối vào"
                   title="Về lối vào"
@@ -348,7 +348,7 @@ export const LfcGallery = ({ fromHarbour }: { fromHarbour: boolean }) => {
                 href={FIXTURES_SOURCE}
                 target="_blank"
                 rel="noreferrer"
-                className="absolute bottom-3 left-3 z-10 rounded-full border border-border bg-background/80 px-3 py-1.5 text-xs underline underline-offset-2 backdrop-blur-sm"
+                className="absolute bottom-3 left-3 z-10 rounded-full border border-border bg-background dark:bg-background dark:hover:bg-card px-3 py-1.5 text-xs underline underline-offset-2"
               >
                 Lịch đấu Liverpool FC
               </a>
@@ -361,7 +361,7 @@ export const LfcGallery = ({ fromHarbour }: { fromHarbour: boolean }) => {
             )}
 
             {(inVip || (room === "anfield" && furniture)) && !previewing && !selected && (
-              <div className="absolute bottom-12 left-3 z-10 max-w-[calc(100%-10rem)] rounded-lg border border-border bg-background/85 px-2.5 py-2 text-xs backdrop-blur-sm">
+              <div className="absolute bottom-12 left-3 z-10 max-w-[calc(100%-10rem)] rounded-lg border border-border bg-background/85 px-2.5 py-2 text-xs">
                 {furniture ? (
                   <>
                     <p className="pb-1.5 text-muted-foreground">{furniture.label}</p>
@@ -387,7 +387,7 @@ export const LfcGallery = ({ fromHarbour }: { fromHarbour: boolean }) => {
             )}
 
             {ready && restroom && !previewing && !selected && (
-              <div className="lfc-restroom-controls absolute left-3 top-14 z-10 max-w-[calc(100%-1.5rem)] rounded-lg border border-border bg-background/90 p-3 text-xs backdrop-blur-sm">
+              <div className="lfc-restroom-controls absolute left-3 top-14 z-10 max-w-[calc(100%-1.5rem)] rounded-lg border border-border bg-background/90 p-3 text-xs">
                 <p role="status" className="mb-2 font-medium">
                   WC riêng · {restroom.locked ? "Đã khóa" : restroom.moving ? "Cửa đang di chuyển" : restroom.open ? "Cửa mở" : "Cửa đóng"}
                 </p>
@@ -409,7 +409,7 @@ export const LfcGallery = ({ fromHarbour }: { fromHarbour: boolean }) => {
             )}
 
             {ready && !previewing && !selected && (onPitch || shot.charging) && (
-              <div className="lfc-shot-controls absolute bottom-3 left-3 z-10 w-[calc(100%-11rem)] max-w-52 rounded-xl border border-border bg-background/90 p-3 text-xs backdrop-blur-sm md:bottom-14 md:left-1/2 md:w-52 md:-translate-x-1/2">
+              <div className="lfc-shot-controls absolute bottom-3 left-3 z-10 w-[calc(100%-11rem)] max-w-52 rounded-xl border border-border bg-background/90 p-3 text-xs md:bottom-14 md:left-1/2 md:w-52 md:-translate-x-1/2">
                 <div className="mb-2 flex items-center justify-between gap-2">
                   <Button size="sm" variant="outline" aria-pressed={shot.lofted} onClick={toggleLoft} className="h-7 px-2 text-xs">
                     {shot.lofted ? "Sút bổng" : "Sút sệt"}<span className="hidden text-muted-foreground md:inline"> · V</span>
@@ -447,7 +447,7 @@ export const LfcGallery = ({ fromHarbour }: { fromHarbour: boolean }) => {
             {ready && !error && !selected && !previewing && (
               <p
                 aria-live="polite"
-                className="lfc-control-hint pointer-events-none absolute bottom-3 left-1/2 z-10 hidden max-w-[calc(100%-1.5rem)] -translate-x-1/2 truncate rounded-full border border-border bg-background/75 px-3 py-1.5 text-xs text-muted-foreground backdrop-blur-sm md:block"
+                className="lfc-control-hint pointer-events-none absolute bottom-3 left-1/2 z-10 hidden max-w-[calc(100%-1.5rem)] -translate-x-1/2 truncate rounded-full border border-border bg-background/90 px-3 py-1.5 text-xs text-muted-foreground md:block"
               >
                 {locked
                   ? "Giữ Shift để chạy · Click trái để đấm · Giữ chuột phải để sút · Esc thoát ngắm"
@@ -466,7 +466,7 @@ export const LfcGallery = ({ fromHarbour }: { fromHarbour: boolean }) => {
                 <Button
                   variant="outline"
                   size="sm"
-                  className="lfc-run-button col-span-3 row-start-1 touch-none select-none bg-background/80 backdrop-blur-sm"
+                  className="lfc-run-button col-span-3 row-start-1 touch-none select-none bg-background dark:bg-background dark:hover:bg-card"
                   {...holdHandlers("sprint")}
                 >
                   <FastForward className="-rotate-90" />
@@ -475,7 +475,7 @@ export const LfcGallery = ({ fromHarbour }: { fromHarbour: boolean }) => {
                 <Button
                   variant="outline"
                   size="icon"
-                  className="col-start-1 row-start-2 size-11 touch-none select-none bg-background/80 backdrop-blur-sm"
+                  className="col-start-1 row-start-2 size-11 touch-none select-none bg-background dark:bg-background dark:hover:bg-card"
                   aria-label="Nhảy"
                   onClick={jump}
                 >
@@ -484,7 +484,7 @@ export const LfcGallery = ({ fromHarbour }: { fromHarbour: boolean }) => {
                 <Button
                   variant="outline"
                   size="icon"
-                  className="col-start-3 row-start-2 size-11 touch-none select-none bg-background/80 backdrop-blur-sm"
+                  className="col-start-3 row-start-2 size-11 touch-none select-none bg-background dark:bg-background dark:hover:bg-card"
                   aria-label="Đấm"
                   onClick={punch}
                 >
@@ -496,7 +496,7 @@ export const LfcGallery = ({ fromHarbour }: { fromHarbour: boolean }) => {
                     variant="outline"
                     size="icon"
                     className={cn(
-                      "size-11 touch-none select-none bg-background/80 backdrop-blur-sm",
+                      "size-11 touch-none select-none bg-background dark:bg-background dark:hover:bg-card",
                       place,
                     )}
                     aria-label={label}
@@ -508,7 +508,7 @@ export const LfcGallery = ({ fromHarbour }: { fromHarbour: boolean }) => {
                 <Button
                   variant="outline"
                   size="sm"
-                  className="col-span-3 row-start-4 touch-none select-none bg-background/80 backdrop-blur-sm"
+                  className="col-span-3 row-start-4 touch-none select-none bg-background dark:bg-background dark:hover:bg-card"
                   aria-label="Đá bóng"
                   onPointerDown={(event) => {
                     event.preventDefault();
@@ -540,7 +540,7 @@ export const LfcGallery = ({ fromHarbour }: { fromHarbour: boolean }) => {
               </div>
             )}
 
-            {(!ready || error) && (
+            {((!ready && !previewing) || error) && (
               <div
                 role="status"
                 className="lfc-loading absolute inset-0 z-30 flex flex-col items-center justify-center gap-3 bg-gradient-to-b from-[#35101b] to-background p-8 text-center"
@@ -574,6 +574,7 @@ export const LfcGallery = ({ fromHarbour }: { fromHarbour: boolean }) => {
             <AvatarCustomizer
               choice={style}
               welcome={!customizing}
+              preparingTour={!ready && !customizing}
               onChange={changeStyle}
               onReset={resetStyle}
               onDone={customizing ? () => customize(false) : explore}

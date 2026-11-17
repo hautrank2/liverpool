@@ -28,7 +28,7 @@ import {
 import type { AnfieldStand } from "./layout";
 import { createMatchBoard } from "./match-board";
 import { clearStandVolume, standClearance, volumesOverlap } from "./stand-clearance";
-import { roundedBox } from "./surfaces";
+import { prepareSurfaces, roundedBox } from "./surfaces";
 import type { Surfaces } from "./surfaces";
 import type { Painter } from "./textures";
 import type { Furniture, Obstacle, Vec2 } from "./type";
@@ -36,6 +36,8 @@ import type { Furniture, Obstacle, Vec2 } from "./type";
 const NET_COLOR = new THREE.Color("#eee9dc");
 const GOAL_COLOR = new THREE.Color("#ffbf43");
 const { width: SEAT_WIDTH, depth: SEAT_DEPTH, height: SEAT_HEIGHT, offset: SEAT_OFFSET } = ANFIELD_SEAT;
+const SEAT_COLUMNS_PER_CHUNK = 20;
+const SEAT_ROWS_PER_CHUNK = 6;
 
 const mergeParts = (parts: THREE.BufferGeometry[]) => {
   const compatible = parts.map((part) => part.index ? part.toNonIndexed() : part);
@@ -45,16 +47,16 @@ const mergeParts = (parts: THREE.BufferGeometry[]) => {
   return geometry;
 };
 
-export const createAnfield = (painter: Painter, surfaces: Surfaces) => {
+export const createAnfield = (painter: Painter, surfaces: Surfaces, staged = false) => {
   const group = new THREE.Group();
   group.name = "lfc-anfield-bowl";
   group.position.set(ANFIELD_CENTRE.x, ANFIELD_LEVEL, ANFIELD_CENTRE.z);
   const obstacles: Obstacle[] = [];
   const seatsByStand = new Map<AnfieldStand, Map<number, { across: number; chair: Furniture }[]>>();
-  const seatDetails: { section: THREE.Group; near: THREE.InstancedMesh; far: THREE.InstancedMesh; width: number; depth: number }[] = [];
+  const seatDetails: { section: THREE.Group; near: THREE.InstancedMesh; far: THREE.InstancedMesh; bounds: THREE.Box3 }[] = [];
   const cameraInStand = new THREE.Vector3();
   const cameraFloors: THREE.Mesh[] = [];
-  const matchBoard = createMatchBoard(painter);
+  let matchBoard: ReturnType<typeof createMatchBoard> | undefined;
   const solid = (color: string) => new THREE.MeshStandardMaterial({ color, roughness: 0.67 });
   const concrete = surfaces.material("concrete", "#bbbbbc", 2.5);
   const aisleConcrete = surfaces.material("concrete", "#e0d9c7", 2.5);
@@ -79,11 +81,21 @@ export const createAnfield = (painter: Painter, surfaces: Surfaces) => {
     box(group, 7, 0.14, ANFIELD_WIDTH + 10, side * (ANFIELD_LENGTH / 2 + 3.5), -0.07, 1, apron);
   }
 
-  const stripes = [surfaces.material("turf", "#8fbe78", 3), surfaces.material("turf", "#aed28b", 3)];
-  for (let index = 0; index < 12; index += 1) {
-    const stripe = ANFIELD_LENGTH / 12;
-    box(group, stripe, 0.05, ANFIELD_WIDTH, -ANFIELD_LENGTH / 2 + stripe * (index + 0.5), -0.025, 0, stripes[index % 2]);
-  }
+  const stripeWidth = ANFIELD_LENGTH / 12;
+  const stripeColors = [new THREE.Color("#73a05c"), new THREE.Color("#86ae68")];
+  const stripes = Array.from({ length: 12 }, (_, index) => {
+    const stripe = new THREE.PlaneGeometry(stripeWidth, ANFIELD_WIDTH)
+      .rotateX(-Math.PI / 2)
+      .translate(-ANFIELD_LENGTH / 2 + stripeWidth * (index + 0.5), 0, 0);
+    const colors = Array.from({ length: stripe.attributes.position.count }, () => stripeColors[index % 2].toArray()).flat();
+    stripe.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+    return stripe;
+  });
+  const turf = surfaces.material("turf");
+  turf.vertexColors = true;
+  const pitch = new THREE.Mesh(mergeParts(stripes), turf);
+  pitch.name = "lfc-anfield-turf";
+  group.add(pitch);
 
   const mark = (x: number, z: number, w: number, d: number) =>
     box(group, w, 0.018, d, x, 0.014, z, white);
@@ -140,10 +152,11 @@ export const createAnfield = (painter: Painter, surfaces: Surfaces) => {
   seatGeometry.computeBoundingBox();
   const seatBounds = seatGeometry.boundingBox;
   const seatMaterial = new THREE.MeshStandardMaterial({ roughness: 0.48, metalness: 0.04 });
+  const distantSeatMaterial = new THREE.MeshLambertMaterial();
   const matrix = new THREE.Matrix4();
   const seatColours = ["#ad182d", "#b91c32", "#a3172b", "#bf2035"].map((colour) => new THREE.Color(colour));
-  for (const stand of ANFIELD_STANDS) {
-    const { name, yaw, width, tiers } = stand;
+  const buildStand = (stand: AnfieldStand) => {
+    const { name, yaw, width } = stand;
     const tunnel = name === "Main Stand";
     const clearance = standClearance(stand);
     const { x, z } = anfieldStandPoint(stand, 0, 0);
@@ -157,8 +170,8 @@ export const createAnfield = (painter: Painter, surfaces: Surfaces) => {
     section.rotation.y = yaw;
     group.add(section);
     const columns = Math.floor(width / ANFIELD_SEAT.spacing);
-    const seating = new THREE.InstancedMesh(seatGeometry, seatMaterial, columns * tiers.reduce<number>((total, rows) => total + rows, 0));
-    let count = 0;
+    const chunks = new Map<number, { x: number; y: number; z: number; colour: THREE.Color }[]>();
+    const columnChunks = Math.ceil(columns / SEAT_COLUMNS_PER_CHUNK);
     let rise = 0;
     let depth = ANFIELD_STAND_ROW.start;
     const tunnelX = ANFIELD_CENTRE.x - ANFIELD_GATE.x;
@@ -204,10 +217,12 @@ export const createAnfield = (painter: Painter, surfaces: Surfaces) => {
             minY: row.height + seatBounds.min.y, maxY: row.height + seatBounds.max.y,
             minZ: seatDepth + seatBounds.min.z, maxZ: seatDepth + seatBounds.max.z,
           }))) continue;
-          matrix.makeTranslation(seatX, row.height, seatDepth);
-          seating.setMatrixAt(count, matrix);
-          seating.setColorAt(count, seatColours[(column * 11 + row.number * 17 + (column % 7) * row.number) % seatColours.length]);
-          count += 1;
+          const chunkId = Math.floor((row.number - 1) / SEAT_ROWS_PER_CHUNK) * columnChunks + Math.floor(column / SEAT_COLUMNS_PER_CHUNK);
+          const colour = seatColours[(column * 11 + row.number * 17 + (column % 7) * row.number) % seatColours.length];
+          const seat = { x: seatX, y: row.height, z: seatDepth, colour };
+          const chunk = chunks.get(chunkId);
+          if (chunk) chunk.push(seat);
+          else chunks.set(chunkId, [seat]);
           if (accessible && seatX - SEAT_WIDTH / 2 > left && seatX + SEAT_WIDTH / 2 < right) {
             const seat = anfieldStandPoint(stand, seatX, seatDepth);
             const halfX = (stand.axis === "x" ? SEAT_DEPTH : SEAT_WIDTH) / 2;
@@ -235,14 +250,24 @@ export const createAnfield = (painter: Painter, surfaces: Surfaces) => {
       rise += 0.45;
       depth += ANFIELD_STAND_ROW.tierGap;
     }
-    seating.count = count;
-    const distantSeats = new THREE.InstancedMesh(distantSeatGeometry, seatMaterial, count);
-    distantSeats.instanceMatrix = seating.instanceMatrix;
-    distantSeats.instanceColor = seating.instanceColor;
-    distantSeats.visible = false;
-    seatDetails.push({ section, near: seating, far: distantSeats, width, depth });
+    for (const seats of chunks.values()) {
+      const near = new THREE.InstancedMesh(seatGeometry, seatMaterial, seats.length);
+      seats.forEach(({ x, y, z, colour }, index) => {
+        near.setMatrixAt(index, matrix.makeTranslation(x, y, z));
+        near.setColorAt(index, colour);
+      });
+      near.computeBoundingBox();
+      near.computeBoundingSphere();
+      const far = new THREE.InstancedMesh(distantSeatGeometry, distantSeatMaterial, seats.length);
+      far.instanceMatrix = near.instanceMatrix;
+      far.instanceColor = near.instanceColor;
+      far.computeBoundingSphere();
+      near.visible = false;
+      seatDetails.push({ section, near, far, bounds: near.boundingBox! });
+      section.add(near, far);
+    }
     const aisle = createAnfieldAisle(stand, aisleConcrete);
-    section.add(seating, distantSeats, aisle.group);
+    section.add(aisle.group);
     cameraFloors.push(aisle.cameraFloor);
     const deckSides = [[left, -ANFIELD_AISLE_HALF_WIDTH], [ANFIELD_AISLE_HALF_WIDTH, right]];
     const cameraDeck = new THREE.Mesh(mergeParts(walkableRows.flatMap((row) => deckSides.map(([from, to]) =>
@@ -304,11 +329,19 @@ export const createAnfield = (painter: Painter, surfaces: Surfaces) => {
     label.position.set(0, canopyY + 0.1, depth * 0.365 - 0.01);
     section.add(label);
     if (name === "Dalglish Stand") {
+      matchBoard = createMatchBoard(painter);
       matchBoard.group.rotation.y = Math.PI;
       matchBoard.group.position.set(0, canopyY - 3.7, depth * 0.365 - 0.32);
       section.add(matchBoard.group);
     }
-  }
+    prepareSurfaces(section);
+  };
+
+  let nextStand = 0;
+  const buildNextStand = () => {
+    if (nextStand < ANFIELD_STANDS.length) buildStand(ANFIELD_STANDS[nextStand++]);
+    return nextStand === ANFIELD_STANDS.length;
+  };
 
   // Corner flags and recessed perimeter advertising establish pitch scale.
   for (const x of [-halfLength, halfLength]) {
@@ -327,6 +360,8 @@ export const createAnfield = (painter: Painter, surfaces: Surfaces) => {
   for (let x = -halfLength + 4; x < halfLength; x += 8) {
     box(group, 7.7, 0.65, 0.12, x, 0.34, halfWidth + 3.9, ad);
   }
+  prepareSurfaces(group);
+  if (!staged) while (!buildNextStand()) { /* Finish the bowl for synchronous callers. */ }
   const goalTint = white.color.clone();
   const updateGoal = ({ frame, net, remaining }: (typeof goals)[number]) => {
     const glow = Math.min(1, remaining / 0.65);
@@ -337,6 +372,7 @@ export const createAnfield = (painter: Painter, surfaces: Surfaces) => {
   return {
     group,
     obstacles,
+    buildNextStand,
     seatNear: (position: Vec2) => {
       const spot = anfieldStandAt(position);
       if (!spot?.row) return null;
@@ -352,16 +388,26 @@ export const createAnfield = (painter: Painter, surfaces: Surfaces) => {
       return closest;
     },
     cameraFloors,
-    dispose: () => matchBoard.dispose(),
+    dispose: () => {
+      matchBoard?.dispose();
+      if (nextStand === 0) {
+        seatGeometry.dispose();
+        distantSeatGeometry.dispose();
+        seatMaterial.dispose();
+        distantSeatMaterial.dispose();
+      }
+    },
     celebrate: (index: number) => { goals[index].remaining = 1.4; },
     update: (dt: number, camera: THREE.Camera, seatRange: number) => {
-      matchBoard.update();
-      // Measure from the whole stand so seats at the ends stay detailed up close.
-      for (const { section, near, far, width, depth } of seatDetails) {
-        section.worldToLocal(cameraInStand.copy(camera.position));
-        const across = Math.max(0, Math.abs(cameraInStand.x) - width / 2);
-        const along = Math.max(0, -cameraInStand.z, cameraInStand.z - depth);
-        near.visible = seatRange > 0 && Math.hypot(across, along) < seatRange + (near.visible ? 2 : -2);
+      matchBoard?.update();
+      let currentStand: THREE.Group | undefined;
+      for (const { section, near, far, bounds } of seatDetails) {
+        if (section !== currentStand) {
+          section.worldToLocal(cameraInStand.copy(camera.position));
+          currentStand = section;
+        }
+        // The hysteresis keeps a batch from switching repeatedly near the cutoff.
+        near.visible = seatRange > 0 && bounds.distanceToPoint(cameraInStand) < seatRange + (near.visible ? 2 : -2);
         far.visible = !near.visible;
       }
       for (const goal of goals) {
@@ -374,6 +420,7 @@ export const createAnfield = (painter: Painter, surfaces: Surfaces) => {
       goalTint.copy(white.color);
       goals.forEach(updateGoal);
       seatMaterial.envMapIntensity = THREE.MathUtils.lerp(0.45, 0.85, daylight);
+      turf.color.setScalar(THREE.MathUtils.lerp(0.72, 1, daylight));
       floodlight.color.copy(lampOff).lerp(lampOn, floodlightLevel);
     },
   };

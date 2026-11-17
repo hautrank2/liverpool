@@ -48,6 +48,7 @@ export const useLfcGallery = (fromHarbour: boolean) => {
   const [graphicsLevel, setGraphicsLevel] = useState<GraphicsPreset | null>(null);
   const [leaving, setLeaving] = useState(false);
   const [sceneAttempt, setSceneAttempt] = useState(0);
+  const [previewReady, setPreviewReady] = useState(false);
   const graphicsRef = useRef<GraphicsQuality | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -126,6 +127,7 @@ export const useLfcGallery = (fromHarbour: boolean) => {
   const lock = () => handleRef.current?.lock();
 
   const explore = (event: MouseEvent) => {
+    if (!state.ready) return;
     setWelcome(false);
     // Leave the preview within this click: pointer lock needs the user's gesture.
     syncPreview(false);
@@ -163,7 +165,7 @@ export const useLfcGallery = (fromHarbour: boolean) => {
 
   const onHarbourExit = useEffectEvent(() => {
     setLeaving(true);
-    router.push("/liverpool?scene=harbour");
+    router.push("/?scene=harbour");
   });
 
   const onInitialPreview = useEffectEvent(() => syncPreview(customizing || (welcome && !state.selectedId)));
@@ -206,10 +208,8 @@ export const useLfcGallery = (fromHarbour: boolean) => {
     const mount = async () => {
       try {
         const fonts = readFonts(root);
-        const [{ createGalleryScene }] = await Promise.all([
-          import("./scene"),
-          loadFonts(fonts),
-        ]);
+        const fontsReady = loadFonts(fonts);
+        const { createGalleryScene } = await import("./scene");
         if (cancelled) return;
         const initialStyle = loadVisitorStyle();
         const initialGraphics = graphicsRef.current ?? readGraphics();
@@ -218,6 +218,7 @@ export const useLfcGallery = (fromHarbour: boolean) => {
         handle = createGalleryScene({
           container,
           fonts,
+          fontsReady,
           initialStyle,
           fromHarbour,
           graphics: initialGraphics,
@@ -226,6 +227,7 @@ export const useLfcGallery = (fromHarbour: boolean) => {
           onRenderError: () => {
             failed = true;
             if (cancelled) return;
+            setPreviewReady(false);
             setLeaving(false);
             setState((current) => ({
               ...current,
@@ -247,6 +249,8 @@ export const useLfcGallery = (fromHarbour: boolean) => {
         });
         handleRef.current = handle;
         onInitialPreview();
+        await handle.previewReady;
+        if (!cancelled && !failed) setPreviewReady(true);
         await handle.ready;
         if (!cancelled && !failed) onReady();
       } catch {
@@ -298,7 +302,7 @@ export const useLfcGallery = (fromHarbour: boolean) => {
   const selected = exhibitById(state.selectedId);
   // The first screen doubles as the kit editor, so the visitor sees their shirt.
   const setup = welcome && !selected;
-  const previewing = state.ready && (customizing || setup);
+  const previewing = previewReady && (customizing || setup);
 
   const onPreview = useEffectEvent(syncPreview);
 
@@ -312,6 +316,7 @@ export const useLfcGallery = (fromHarbour: boolean) => {
       graphicsRef.current = "low";
       setGraphics("low");
       saveGraphics("low");
+      setPreviewReady(false);
       setState((current) => ({ ...current, error: null, ready: false, room: fromHarbour ? "corridor" : "gallery" }));
       setSceneAttempt((attempt) => attempt + 1);
     },

@@ -48,7 +48,7 @@ export const InfoCard = ({
   <article
     data-exhibit-id={exhibit.id}
     aria-labelledby="lfc-info-title"
-    className="lfc-info-card absolute inset-x-2 bottom-2 z-20 flex max-h-[min(48dvh,440px)] flex-col overflow-hidden rounded-xl border border-border bg-card/90 shadow-2xl backdrop-blur-md md:inset-x-auto md:bottom-4 md:left-4 md:max-h-[calc(100%-2rem)] md:w-[380px]"
+    className="lfc-info-card absolute inset-x-2 bottom-2 z-20 flex max-h-[min(48dvh,440px)] flex-col overflow-hidden rounded-xl border border-border bg-card/95 shadow-2xl md:inset-x-auto md:bottom-4 md:left-4 md:max-h-[calc(100%-2rem)] md:w-[380px]"
   >
     <header className="lfc-info-header flex shrink-0 items-start gap-3 border-b border-border/70 px-4 pb-3 pt-4">
       <div className="min-w-0 flex-1">

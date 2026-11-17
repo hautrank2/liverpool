@@ -2,58 +2,49 @@ import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 
 type Surface = "concrete" | "wood" | "tile" | "plaster" | "turf" | "leather" | "rubber";
+type Pattern = "tile" | "wood";
 
-/** Shared 1K scans, tiled in metres instead of stretched over an entire room. */
+/** Retain the patterns that identify each floor; broad surfaces only need diffuse lighting. */
 export const createSurfaces = (anisotropy: number) => {
   const loader = new THREE.TextureLoader();
-  const requests: Promise<void>[] = [];
-  const textures = new Map<string, THREE.Texture>();
-  const materials: THREE.MeshStandardMaterial[] = [];
+  const textures = new Map<Pattern, THREE.Texture>();
+  const patterned: (THREE.MeshStandardMaterial | THREE.MeshLambertMaterial)[] = [];
+  const failed = new Set<Pattern>();
   let disposed = false;
-  const load = (name: Surface, channel: "color" | "normal" | "arm") => {
-    const key = `${name}-${channel}`;
-    const cached = textures.get(key);
+  const loadPattern = (name: Pattern) => {
+    const cached = textures.get(name);
     if (cached) return cached;
-    let complete: () => void = () => undefined;
-    requests.push(new Promise<void>((resolve) => { complete = resolve; }));
-    const texture = loader.load(`/models/liverpool/materials/${key}.jpg`, (map) => {
+    const texture = loader.load(`/models/liverpool/materials/${name}-color.jpg`, (map) => {
       if (disposed) map.dispose();
-      complete();
     }, undefined, () => {
-      for (const material of materials) {
-        for (const field of ["map", "normalMap", "aoMap", "roughnessMap"] as const) {
-          if (material[field] === texture) material[field] = null;
-        }
+      if (disposed) return;
+      // Keep a color-only fallback for materials using this pattern, including later rooms.
+      for (const material of patterned) {
+        if (material.map !== texture) continue;
+        material.map = null;
         material.needsUpdate = true;
       }
-      complete();
+      failed.add(name);
     });
-    texture.colorSpace = channel === "color" ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    texture.colorSpace = THREE.SRGBColorSpace;
     texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-    texture.anisotropy = Math.min(8, anisotropy);
-    textures.set(key, texture);
+    texture.anisotropy = Math.min(4, anisotropy);
+    textures.set(name, texture);
     return texture;
   };
-
   return {
-    material: (name: Surface, color = "#ffffff", metres = 2, parameters: THREE.MeshStandardMaterialParameters = {}) => {
-      const packed = load(name, "arm");
-      const material = new THREE.MeshStandardMaterial({
-        color,
-        map: load(name, "color"),
-        normalMap: load(name, "normal"),
-        normalScale: new THREE.Vector2(0.45, 0.45),
-        roughnessMap: packed,
-        aoMap: packed,
-        aoMapIntensity: 0.65,
-        roughness: 1,
-        ...parameters,
-      });
-      material.userData.metres = metres;
-      materials.push(material);
+    material: (name: Surface, color = "#ffffff", metres = 2, { roughness = 1 } = {}) => {
+      const map = (name === "tile" || name === "wood") && !failed.has(name) ? loadPattern(name) : null;
+      if (name === "turf") return new THREE.MeshBasicMaterial({ color });
+      const material = name === "wood" || name === "leather"
+        ? new THREE.MeshStandardMaterial({ color, map, roughness })
+        : new THREE.MeshLambertMaterial({ color, map });
+      if (map) {
+        material.userData.metres = metres;
+        patterned.push(material);
+      }
       return material;
     },
-    ready: () => Promise.all(requests),
     dispose: () => {
       disposed = true;
       textures.forEach((texture) => texture.dispose());
@@ -64,7 +55,7 @@ export const createSurfaces = (anisotropy: number) => {
 export type Surfaces = ReturnType<typeof createSurfaces>;
 
 export const roundedBox = (width: number, height: number, depth: number, radius = 0.025) =>
-  new RoundedBoxGeometry(width, height, depth, 2, Math.min(radius, width / 3, height / 3, depth / 3));
+  new RoundedBoxGeometry(width, height, depth, 1, Math.min(radius, width / 3, height / 3, depth / 3));
 
 /** Apply physical texture scale before the shared geometry is uploaded to the GPU. */
 export const prepareSurfaces = (root: THREE.Object3D) => {
@@ -72,10 +63,10 @@ export const prepareSurfaces = (root: THREE.Object3D) => {
   root.traverse((object) => {
     if (!(object instanceof THREE.Mesh) || object instanceof THREE.SkinnedMesh) return;
     const material = Array.isArray(object.material) ? object.material[0] : object.material;
-    const opaque = material instanceof THREE.MeshStandardMaterial && !material.transparent;
-    object.receiveShadow = opaque;
-    // Thousands of distant chairs share one draw call but need no shadow-map pass.
-    object.castShadow = opaque && !(object instanceof THREE.InstancedMesh);
+    const standard = material instanceof THREE.MeshStandardMaterial;
+    object.receiveShadow = (standard || material instanceof THREE.MeshLambertMaterial) && !material.transparent;
+    // Broad diffuse surfaces and large instance batches do not need a shadow-map pass.
+    object.castShadow = standard && !material.transparent && !(object instanceof THREE.InstancedMesh);
     const metres = material.userData.metres as number | undefined;
     const geometry = object.geometry;
     if (!metres || prepared.has(geometry)) return;

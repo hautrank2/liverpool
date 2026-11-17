@@ -210,7 +210,7 @@ export const createArchitecture = (painter: Painter, surfaces: Surfaces) => {
     wall: surfaces.material("plaster", "#78434a", 2),
     lower,
     ceiling,
-    floor: surfaces.material("tile", "#a89c8d", 2.4, { roughness: 0.65 }),
+    floor: surfaces.material("tile", "#a89c8d", 2.4),
     wainscot: 1,
     adjoining: { south: [CORRIDOR] },
     openings: { south: [{ ...galleryDoor, casing: "none" }] },

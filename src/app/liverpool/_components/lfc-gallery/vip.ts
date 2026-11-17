@@ -18,10 +18,10 @@ export const createVip = (painter: Painter, fonts: GalleryFonts, surfaces: Surfa
     new THREE.MeshStandardMaterial({ color, roughness, metalness });
 
   const wood = surfaces.material("wood", "#ba997d", 1.3);
-  const leather = surfaces.material("leather", "#bca29c", 0.8, { normalScale: new THREE.Vector2(0.3, 0.3) });
+  const leather = surfaces.material("leather", "#bca29c");
   const brass = finish("#d0a25f", 0.32, 0.7);
   const dark = finish("#22171c");
-  const stone = surfaces.material("tile", "#f2e9d5", 1.5, { roughness: 0.65 });
+  const stone = surfaces.material("tile", "#f2e9d5", 1.5);
   const ceramic = finish("#f2eee4", 0.28);
   const pastry = finish("#dc9248", 0.78);
   const berries = finish("#ba233d");

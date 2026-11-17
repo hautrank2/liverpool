@@ -182,6 +182,17 @@ test("guided travel still follows the stairs between the gallery and the stadium
   }
 });
 
+test("guided travel accounts for furniture loaded after the visitor spawns", () => {
+  const furniture = [];
+  const player = createPlayer([], { x: 0, z: 5.6, yaw: 0 }, () => [], furniture);
+  const seat = { x: 2, z: 5.6 };
+  furniture.push({ ...seat, seat, yaw: 0, label: "Bench", height: 0.45,
+    footprint: { kind: "box", minX: 1.5, maxX: 2.5, minZ: 5.3, maxZ: 5.9 } });
+
+  player.travelTo(seat, 0, true, () => {});
+  assert.ok(Math.hypot(player.position().x - seat.x, player.position().z - seat.z) > 0.5);
+});
+
 test("sitting and standing preserve row elevation; indoor walls still block jumps", () => {
   const stand = ANFIELD_STANDS[1];
   const row = anfieldStandRows(stand).flat()[4];

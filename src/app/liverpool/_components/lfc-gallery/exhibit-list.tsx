@@ -26,7 +26,7 @@ export const ExhibitList = ({
     ref={listRef}
     aria-label="Danh sách hiện vật"
     className={cn(
-      "lfc-exhibit-list absolute inset-0 z-30 flex-col bg-card/95 backdrop-blur-md md:static md:z-auto md:flex md:w-72 md:shrink-0 md:border-l md:border-border md:bg-card md:backdrop-blur-none",
+      "lfc-exhibit-list absolute inset-0 z-30 flex-col bg-card/95 md:static md:z-auto md:flex md:w-72 md:shrink-0 md:border-l md:border-border md:bg-card",
       open ? "flex" : "hidden",
     )}
   >

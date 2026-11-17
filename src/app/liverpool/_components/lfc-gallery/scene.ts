@@ -4,7 +4,6 @@ import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
 import { createFans } from "./actors";
 import { createAnfield } from "./anfield";
 import { createAvatar, createGroundMarker } from "./avatar";
-import { loadAvatarModel } from "./avatar-model";
 import { createBalls } from "./balls";
 import { createCameraRig } from "./camera-rig";
 import { createEnvironmentLight } from "./environment-light";
@@ -36,13 +35,16 @@ import {
   LOWER_ENTRY,
   PITCH_CORRIDOR,
   PITCH_ENTRY,
+  PITCH_GATE,
   PITCH_TUNNEL_GATE,
+  roomAt,
   seesAnfield,
   STAIR_CORRIDOR,
   STAIR_DOOR,
   stairCeilingAt,
   START_POSE,
   VIP_CORRIDOR,
+  VIP_DOOR,
   VIP_ENTRY,
   WALKER_RADIUS,
   ZONE_ROOM,
@@ -58,6 +60,7 @@ import { createSurfaces, prepareSurfaces } from "./surfaces";
 import { createPainter } from "./textures";
 import type {
   Exhibit,
+  Furniture,
   FurniturePrompt,
   GalleryHandle,
   GallerySceneOptions,
@@ -155,6 +158,7 @@ const disposeTree = (root: THREE.Object3D) => {
 export const createGalleryScene = ({
   container,
   fonts,
+  fontsReady,
   initialStyle,
   fromHarbour,
   graphics,
@@ -198,33 +202,36 @@ export const createGalleryScene = ({
   scene.background = indoorBackground;
 
   let environment: THREE.WebGLRenderTarget | null = null;
+  let environmentSource: THREE.DataTexture | null = null;
   let disposed = false;
   let stadiumSky: THREE.DataTexture | null = null;
   let stadiumEnvironment: THREE.WebGLRenderTarget | null = null;
 
-  let environmentRequested = false;
   const requestEnvironment = () => {
-    if (environmentRequested) return;
-    environmentRequested = true;
     void new HDRLoader().loadAsync("/models/liverpool/art-studio.hdr").then((hdr) => {
-      try {
-        if (disposed) return;
-        const probe = new THREE.PMREMGenerator(renderer);
-        try {
-          environment = probe.fromEquirectangular(hdr);
-          if (!seesAnfield(room)) scene.environment = environment.texture;
-          lightingMinute = -1;
-        } finally {
-          probe.dispose();
-        }
-      } finally {
-        hdr.dispose();
-      }
-    }).catch(() => { environmentRequested = false; });
+      if (disposed) hdr.dispose();
+      else environmentSource = hdr;
+    }).catch(() => undefined);
+  };
+  const applyEnvironment = () => {
+    const hdr = environmentSource;
+    if (!hdr) return;
+    environmentSource = null;
+    const probe = new THREE.PMREMGenerator(renderer);
+    try {
+      environment = probe.fromEquirectangular(hdr);
+      if (!seesAnfield(room)) scene.environment = environment.texture;
+      lightingMinute = -1;
+    } catch {
+      // The direct room lights still work if HDR rendering is unavailable.
+    } finally {
+      probe.dispose();
+      hdr.dispose();
+    }
   };
   let skyRequested = false;
   const requestSky = () => {
-    if (skyRequested) return;
+    if (!preset.shadows || skyRequested) return;
     skyRequested = true;
     void new HDRLoader().loadAsync("/models/liverpool/stadium-sky.hdr").then((hdr) => {
       if (disposed) { hdr.dispose(); return; }
@@ -250,61 +257,19 @@ export const createGalleryScene = ({
   const surfaces = createSurfaces(renderer.capabilities.getMaxAnisotropy());
   const lighting = createEnvironmentLight(scene);
   lighting.setShadows(preset.shadows);
-  const build = createExhibitBuilder(painter, {
-    honours: HONOURS,
-    memorial: MEMORIAL,
-    note: DATA_AS_OF,
-    squad: SQUAD,
-    squadGroups: (["GK", "DF", "MF", "FW"] as const).map((position) => ({
-      title: POSITION_NAMES[position],
-      players: playersAt(position),
-    })),
-    squadHeading: "Đội hình 2026–27",
-    squadSubtitle: `HLV ${COACH}  ·  Đội trưởng ${CAPTAIN}`,
-    squadNote: SQUAD_SOURCE,
-    coach: COACH,
-  }, surfaces);
-  const architecture = createArchitecture(painter, surfaces);
-  const stadium = createStadium(DECOR_LAYER, surfaces);
+  const architecture = new THREE.Group();
+  let stadium: ReturnType<typeof createStadium> | null = null;
+  let vip: ReturnType<typeof createVip> | null = null;
+  let lower: ReturnType<typeof createLowerLevel> | null = null;
   let anfield: ReturnType<typeof createAnfield> | null = null;
-  const vip = createVip(painter, fonts, surfaces);
-  const lower = createLowerLevel(painter, surfaces);
-  architecture.add(stadium.group, vip.group, lower.group);
+  let anfieldReady = false;
   scene.add(architecture);
 
   const lockerBounds: THREE.Box3[] = [];
-  // Individual player exhibits are built as children of their locker run.
-  const built = EXHIBITS.filter(({ kind }) => kind !== "player").map((exhibit) => {
-    const result = build(exhibit);
-    const { obstacle } = result;
-    if (exhibit.kind === "lockers" && obstacle?.kind === "box") {
-      lockerBounds.push(new THREE.Box3(
-        new THREE.Vector3(obstacle.minX, 0, obstacle.minZ),
-        new THREE.Vector3(obstacle.maxX, LOCKER.height, obstacle.maxZ),
-      ));
-    }
-    result.group.userData.exhibitId = exhibit.id;
-    scene.add(result.group);
-    return result;
-  });
-  const staticObstacles = [
-    ...built.flatMap(({ obstacle }) => (obstacle ? [obstacle] : [])),
-    ...stadium.obstacles,
-    ...vip.obstacles,
-    ...lower.obstacles,
-  ];
-  prepareSurfaces(scene);
-  const showAnfield = () => {
-    if (!anfield) {
-      anfield = createAnfield(painter, surfaces);
-      staticObstacles.push(...anfield.obstacles);
-      ballObstacles.push(...anfield.obstacles);
-      prepareSurfaces(anfield.group);
-      architecture.add(...anfield.cameraFloors);
-      scene.add(anfield.group);
-    }
-    anfield.group.visible = true;
-  };
+  const built: ReturnType<ReturnType<typeof createExhibitBuilder>>[] = [];
+  const staticObstacles: Obstacle[] = [];
+  const furniture: Furniture[] = [];
+  const pickTargets: THREE.Object3D[] = [architecture];
 
   // Ball and crowd movement runs on the ground floor.
   const lowerBarriers = [STAIR_DOOR, PITCH_TUNNEL_GATE, ANFIELD_LOWER_DOOR].map(({ x, z, halfWidth }): Obstacle => ({
@@ -314,24 +279,116 @@ export const createGalleryScene = ({
     minZ: z,
     maxZ: z + 0.1,
   }));
-  const groundObstacles = [...staticObstacles, ...lowerBarriers];
+  const groundObstacles = [...lowerBarriers];
   const contactShadow = painter.shadow();
-  const fans = createFans(scene, fonts.display, groundObstacles, DECOR_LAYER, contactShadow);
-  fans.setDetailed(preset.shadows);
+  let fans: ReturnType<typeof createFans> | undefined;
   let goalNotice = 0;
-  const ballObstacles = [...groundObstacles, ...vip.furniture.map(({ footprint }) => footprint)];
-  const balls = createBalls(scene, ballObstacles, contactShadow, (goalIndex, largePitch) => {
-    if (largePitch) anfield?.celebrate(goalIndex);
-    else stadium.celebrate(goalIndex);
-    if (goalNotice === 0) onGoalChange(true);
-    goalNotice = 1.65;
-  });
-  // Walls and other visitors block the pointer just as they block the view.
-  const pickTargets = [architecture, ...built.map(({ group }) => group), ...fans.targets, ...balls.targets];
+  const ballObstacles = [...groundObstacles];
+  const attachRoom = ({ group, obstacles }: { group: THREE.Group; obstacles: Obstacle[] }) => {
+    prepareSurfaces(group);
+    architecture.add(group);
+    staticObstacles.push(...obstacles);
+    groundObstacles.push(...obstacles);
+    ballObstacles.push(...obstacles);
+  };
+  const loadPitch = () => {
+    if (stadium) return;
+    stadium = createStadium(DECOR_LAYER, surfaces);
+    attachRoom(stadium);
+  };
+  const loadVip = () => {
+    if (vip) return;
+    vip = createVip(painter, fonts, surfaces);
+    attachRoom(vip);
+    furniture.push(...vip.furniture);
+    ballObstacles.push(...vip.furniture.map(({ footprint }) => footprint));
+  };
+  const loadLower = () => {
+    if (lower) return;
+    lower = createLowerLevel(painter, surfaces);
+    attachRoom(lower);
+  };
+  const buildAnfieldStep = () => {
+    if (anfieldReady) return;
+    if (!anfield) {
+      anfield = createAnfield(painter, surfaces, true);
+      anfield.group.visible = false;
+      scene.add(anfield.group);
+      return;
+    }
+    anfieldReady = anfield.buildNextStand();
+    if (!anfieldReady) return;
+    staticObstacles.push(...anfield.obstacles);
+    ballObstacles.push(...anfield.obstacles);
+    architecture.add(...anfield.cameraFloors);
+  };
+  let balls: ReturnType<typeof createBalls> | undefined;
   const spawn = fromHarbour
     ? { ...HARBOUR_EXIT, x: HARBOUR_EXIT.x + 1.35, yaw: -Math.PI / 2 }
     : START_POSE;
-  const player = createPlayer(staticObstacles, spawn, fans.obstacles, vip.furniture);
+  const player = createPlayer(staticObstacles, spawn, () => fans?.obstacles() ?? [], furniture);
+
+  function* buildGallery() {
+    const rooms = createArchitecture(painter, surfaces);
+    prepareSurfaces(rooms);
+    architecture.add(rooms);
+    yield;
+
+    const build = createExhibitBuilder(painter, {
+      honours: HONOURS,
+      memorial: MEMORIAL,
+      note: DATA_AS_OF,
+      squad: SQUAD,
+      squadGroups: (["GK", "DF", "MF", "FW"] as const).map((position) => ({
+        title: POSITION_NAMES[position],
+        players: playersAt(position),
+      })),
+      squadHeading: "Đội hình 2026–27",
+      squadSubtitle: `HLV ${COACH}  ·  Đội trưởng ${CAPTAIN}`,
+      squadNote: SQUAD_SOURCE,
+      coach: COACH,
+    }, surfaces);
+    let batchStart = performance.now();
+    // Player exhibits are built as children of their locker run.
+    for (const exhibit of EXHIBITS) {
+      if (exhibit.kind === "player") continue;
+      const result = build(exhibit);
+      const { group, obstacle } = result;
+      if (obstacle) {
+        staticObstacles.push(obstacle);
+        groundObstacles.push(obstacle);
+        ballObstacles.push(obstacle);
+        if (exhibit.kind === "lockers" && obstacle.kind === "box") {
+          lockerBounds.push(new THREE.Box3(
+            new THREE.Vector3(obstacle.minX, 0, obstacle.minZ),
+            new THREE.Vector3(obstacle.maxX, LOCKER.height, obstacle.maxZ),
+          ));
+        }
+      }
+      group.userData.exhibitId = exhibit.id;
+      prepareSurfaces(group);
+      scene.add(group);
+      built.push(result);
+      pickTargets.push(group);
+      if (performance.now() - batchStart >= 4) {
+        yield;
+        batchStart = performance.now();
+      }
+    }
+    yield;
+    fans = createFans(scene, fonts.display, groundObstacles, DECOR_LAYER, contactShadow);
+    fans.setDetailed(preset.shadows);
+    if (maleModel) fans.useModel(maleModel.create);
+    pickTargets.push(...fans.targets);
+    yield;
+    balls = createBalls(scene, ballObstacles, contactShadow, (goalIndex, largePitch) => {
+      if (largePitch) anfield?.celebrate(goalIndex);
+      else stadium?.celebrate(goalIndex);
+      if (goalNotice === 0) onGoalChange(true);
+      goalNotice = 1.65;
+    });
+    pickTargets.push(...balls.targets);
+  }
   const avatar = createAvatar({
     shirt: PALETTE.red,
     shorts: "#8c1027",
@@ -364,17 +421,16 @@ export const createGalleryScene = ({
   let visitorStyle = initialStyle;
   const loading = new Map<VisitorStyle["gender"], Promise<void>>();
   const loaded = new Set<VisitorStyle["gender"]>();
-  let maleModel: Awaited<ReturnType<typeof loadAvatarModel>> | undefined;
+  let maleModel: Awaited<ReturnType<typeof import("./avatar-model")["loadAvatarModel"]>> | undefined;
   const ensureAvatar = (gender: VisitorStyle["gender"]) => {
     if (loaded.has(gender)) {
-      if (gender === "male" && preset.shadows && maleModel) fans.useModel(maleModel.create);
       if (visitorStyle.gender === gender) onAvatarStatus(null);
       return Promise.resolve();
     }
     if (visitorStyle.gender === gender) onAvatarStatus("loading");
     const pending = loading.get(gender);
     if (pending) return pending;
-    const request = loadAvatarModel(gender).then((model) => {
+    const request = import("./avatar-model").then(({ loadAvatarModel }) => loadAvatarModel(gender)).then((model) => {
       if (disposed) {
         disposeTree(model.scene);
         return;
@@ -382,7 +438,7 @@ export const createGalleryScene = ({
       avatar.useModel(model.create, gender);
       if (gender === "male") {
         maleModel = model;
-        if (preset.shadows) fans.useModel(model.create);
+        fans?.useModel(model.create);
       }
       loaded.add(gender);
       if (visitorStyle.gender === gender) onAvatarStatus(null);
@@ -394,17 +450,11 @@ export const createGalleryScene = ({
   };
   let finishFirstFrame: (() => void) | undefined;
   const ready = new Promise<void>((resolve) => { finishFirstFrame = resolve; });
-  let detailTimer: number | undefined;
-  const completeFirstFrame = () => {
-    if (!finishFirstFrame) return;
-    finishFirstFrame();
-    finishFirstFrame = undefined;
-    detailTimer = window.setTimeout(() => {
-      if (disposed) return;
-      void ensureAvatar(visitorStyle.gender);
-      requestEnvironment();
-      if (preset.shadows && visitorStyle.gender !== "male") void ensureAvatar("male");
-    }, 200);
+  let finishPreviewFrame: (() => void) | undefined;
+  const previewReady = new Promise<void>((resolve) => { finishPreviewFrame = resolve; });
+  const completePreviewFrame = () => {
+    finishPreviewFrame?.();
+    finishPreviewFrame = undefined;
   };
 
   const frameAvatar = (frame: VisitorPreview) => {
@@ -419,15 +469,38 @@ export const createGalleryScene = ({
   let lightingMinute = -1;
   let daylightLevel = 1;
 
+  const loadRoom = (destination: RoomId) => {
+    if (destination === "pitch") loadPitch();
+    if (destination === "vip") loadVip();
+    if (isBelowGallery(destination) || destination === "anfield") loadLower();
+  };
+
+  const warmNearbyRooms = (position: Vec2) => {
+    if (lower && vip && stadium && anfieldReady) return;
+    const near = (door: Vec2, distance: number) => Math.hypot(position.x - door.x, position.z - door.z) < distance;
+    if (!lower && (near(STAIR_DOOR, 7) || near(PITCH_TUNNEL_GATE, 7))) {
+      loadLower();
+    } else if (!vip && near(VIP_DOOR, 7)) {
+      loadVip();
+    } else if (!stadium && (near(PITCH_GATE, 8) || near(PITCH_TUNNEL_GATE, 7))) {
+      loadPitch();
+    } else if (!anfieldReady && (near(VIP_DOOR, 5) || (isBelowGallery(room) && near(ANFIELD_LOWER_DOOR, 8)))) {
+      requestSky();
+      buildAnfieldStep();
+    }
+  };
+
   const updateAnfieldLighting = (now: number) => {
     lightingMinute = Math.floor(now / 60_000);
     const { daylight, horizonGlow, floodlight } = stadiumLightingAt(now);
     daylightLevel = daylight;
     outdoorSky.copy(nightSky).lerp(twilightSky, horizonGlow).lerp(daySky, daylight);
     anfield?.setLighting(daylight, floodlight);
-    scene.background = stadiumSky ?? outdoorSky;
+    scene.background = (preset.shadows && stadiumSky) || outdoorSky;
     scene.backgroundIntensity = THREE.MathUtils.lerp(0.035, 0.8, daylight);
-    scene.environment = room === "anfield" && stadiumEnvironment ? stadiumEnvironment.texture : environment?.texture ?? null;
+    scene.environment = room === "anfield" && preset.shadows && stadiumEnvironment
+      ? stadiumEnvironment.texture
+      : environment?.texture ?? null;
     scene.environmentIntensity = room === "anfield" ? THREE.MathUtils.lerp(0.28, 0.75, daylight) : 0.55;
   };
 
@@ -437,6 +510,7 @@ export const createGalleryScene = ({
     if (seat) return seat;
     const position = player.position();
     if (room === "anfield") return anfield?.seatNear(position) ?? null;
+    if (!vip) return null;
     let distance = 1.66;
     let closest = null;
     for (const item of vip.furniture) {
@@ -481,14 +555,17 @@ export const createGalleryScene = ({
   };
 
   let pendingExit: typeof START_POSE | null = null;
+  let pendingAnfieldTravel: typeof START_POSE | null = null;
   const guideTo = (target: typeof START_POSE) => {
+    pendingAnfieldTravel = null;
     chargeKick(false, true);
     reduced = reducedMotion();
-    const wc = room === "vip" && vip.restroom.inside(player.position()) ? vip.restroom.prompt(player.position()) : null;
+    const restroom = room === "vip" ? vip?.restroom : undefined;
+    const wc = restroom?.inside(player.position()) ? restroom.prompt(player.position()) : null;
     if (wc && !reduced) {
       if (wc.locked) { updateRestroom(); return; }
       if (!wc.open || wc.moving) {
-        if (!wc.open) vip.restroom.interact("door", player.position());
+        if (!wc.open) restroom?.interact("door", player.position());
         pendingExit = target;
         return;
       }
@@ -497,10 +574,20 @@ export const createGalleryScene = ({
     rig.releaseFocus();
     inspectionSpot = null;
     player.release();
+    const destination = roomAt(target.x, target.z);
+    loadRoom(destination);
+    if (reduced && seesAnfield(destination) && !anfieldReady) {
+      // Build one stand per frame before teleporting past the preload radius.
+      player.stopTravel();
+      pendingAnfieldTravel = target;
+      requestSky();
+      return;
+    }
     player.travelTo(target, target.yaw, reduced, () => rig.reset(target.yaw, target === VIP_ENTRY ? 0.2 : undefined));
   };
 
   const focusExhibit = (exhibit: Exhibit) => {
+    pendingAnfieldTravel = null;
     chargeKick(false, true);
     reduced = reducedMotion();
     rig.releaseFocus();
@@ -582,7 +669,7 @@ export const createGalleryScene = ({
       return;
     }
     const yaw = rig.yaw();
-    if (player.punch(fans.aimFrom(player.position(), yaw) ?? yaw)) punchTarget = undefined;
+    if (player.punch(fans?.aimFrom(player.position(), yaw) ?? yaw)) punchTarget = undefined;
   };
 
   const kick = (power = 0.25) => {
@@ -616,9 +703,9 @@ export const createGalleryScene = ({
     lofted = !lofted;
     onShotChange({ charging: chargeStarted !== null, power: Math.max(0, shownPower), lofted });
   };
-  const updateRestroom = () => onRestroomChange(room === "vip" ? vip.restroom.prompt(player.position()) : null);
+  const updateRestroom = () => onRestroomChange(room === "vip" ? vip?.restroom.prompt(player.position()) ?? null : null);
   const interactRestroom = (action: "door" | "lock") => {
-    if (room !== "vip") return;
+    if (room !== "vip" || !vip) return;
     vip.restroom.interact(action, player.position());
     updateRestroom();
   };
@@ -858,19 +945,77 @@ export const createGalleryScene = ({
   let qualityClock = 0;
   let sampleFrames = 0;
   let harbourLeaving = false;
+  let tourTime = 0;
+  let requestedCrowdModel = false;
   const setLevel = (next: GraphicsPreset) => {
     level = next;
     preset = GRAPHICS_PRESETS[level];
     renderer.shadowMap.enabled = preset.shadows;
     lighting.setShadows(preset.shadows);
-    fans.setDetailed(preset.shadows);
-    if (preset.shadows) void ensureAvatar("male");
+    fans?.setDetailed(preset.shadows);
+    if (preset.shadows && !finishFirstFrame) void ensureAvatar("male");
     lightingMinute = -1;
     onGraphicsLevel(level);
     resize();
     if (seesAnfield(room)) requestSky();
   };
   onGraphicsLevel(level);
+
+  let fontsLoaded = false;
+  void fontsReady.then(() => { fontsLoaded = true; });
+  function* prepareGallery() {
+    requestEnvironment();
+    void ensureAvatar(visitorStyle.gender);
+    while (!fontsLoaded) yield;
+    yield* buildGallery();
+
+    const textures = new Set<THREE.Texture>();
+    scene.traverse((object) => {
+      if (!(object instanceof THREE.Mesh || object instanceof THREE.LineSegments || object instanceof THREE.Sprite)) return;
+      for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
+        for (const value of Object.values(material)) {
+          if (value instanceof THREE.Texture) textures.add(value);
+        }
+      }
+    });
+    let batchStart = performance.now();
+    for (const texture of textures) {
+      if (texture.image) renderer.initTexture(texture);
+      if (performance.now() - batchStart >= 3) {
+        yield;
+        batchStart = performance.now();
+      }
+    }
+    yield;
+
+    applyEnvironment();
+    yield;
+    const elevation = floorElevation(room, spawn);
+    rig.update(0, spawn, elevation, true);
+    fans?.update(0, 0);
+    lighting.update(1, { ...spawn, y: elevation }, false, daylightLevel, preset.shadowHz);
+    let compiled = false;
+    void renderer.compileAsync(scene, camera).finally(() => { compiled = true; }).catch(() => undefined);
+    while (!compiled) yield;
+
+    // Exercise the first view on the actual framebuffer, including its shadow pass.
+    // The preview is drawn over this pixel before the browser presents the frame.
+    const wasPreviewing = avatar.root.parent === preview;
+    if (wasPreviewing) scene.add(avatar.root);
+    avatar.root.position.set(spawn.x, elevation, spawn.z);
+    renderer.setScissor(0, 0, 1, 1);
+    renderer.setScissorTest(true);
+    try {
+      renderer.render(scene, camera);
+    } finally {
+      renderer.setScissorTest(false);
+      if (wasPreviewing) {
+        preview.add(avatar.root);
+        avatar.root.position.set(0, 0, 0);
+      }
+    }
+  }
+  const startup = prepareGallery();
 
   const animate = (time: number) => {
     if (document.hidden || harbourLeaving) { last = 0; return; }
@@ -879,6 +1024,20 @@ export const createGalleryScene = ({
     const dt = Math.min(frameTime, 0.095);
     last = time;
     elapsed += dt;
+    if (finishFirstFrame && !finishPreviewFrame && startup.next().done) {
+      finishFirstFrame();
+      finishFirstFrame = undefined;
+    }
+    if (!finishFirstFrame && !previewing) {
+      tourTime += dt;
+      if (tourTime >= 0.75) {
+        applyEnvironment();
+        if (!requestedCrowdModel && preset.shadows && visitorStyle.gender !== "male") {
+          requestedCrowdModel = true;
+          void ensureAvatar("male");
+        }
+      }
+    }
     if (chargeStarted !== null) {
       const power = Math.min(1, Math.floor((performance.now() - chargeStarted) / 12.5) / 100);
       if (power !== shownPower) {
@@ -891,7 +1050,7 @@ export const createGalleryScene = ({
       goalNotice = Math.max(0, goalNotice - dt);
       if (goalNotice === 0) onGoalChange(false);
     }
-    if (quality === "auto" && level !== "low" && frameTime > 0) {
+    if (!finishFirstFrame && !previewing && quality === "auto" && level !== "low" && frameTime > 0) {
       qualityClock += Math.min(0.35, frameTime);
       sampleFrames += 1;
       if (qualityClock >= 2.5) {
@@ -923,7 +1082,11 @@ export const createGalleryScene = ({
       preview.environment = scene.environment;
       preview.environmentIntensity = scene.environmentIntensity;
       renderer.render(preview, previewCamera);
-      completeFirstFrame();
+      completePreviewFrame();
+      return;
+    }
+    if (finishFirstFrame) {
+      completePreviewFrame();
       return;
     }
 
@@ -934,12 +1097,22 @@ export const createGalleryScene = ({
     }
     if (player.moving()) rig.releaseFocus();
 
+    if (turn || player.moving()) pendingAnfieldTravel = null;
+    if (pendingAnfieldTravel) {
+      buildAnfieldStep();
+      if (anfieldReady) guideTo(pendingAnfieldTravel);
+    } else {
+      warmNearbyRooms(player.position());
+    }
     const contact = player.update(dt, rig.yaw());
     const nextRoom = player.room();
     if (nextRoom !== room) {
       room = nextRoom;
+      loadRoom(room);
       if (seesAnfield(room)) {
-        showAnfield();
+        // Catch up if the player reaches the doorway before preloading finishes.
+        while (!anfieldReady) buildAnfieldStep();
+        if (anfield) anfield.group.visible = true;
         requestSky();
         updateAnfieldLighting(Date.now());
       }
@@ -954,26 +1127,25 @@ export const createGalleryScene = ({
       updateFurniture();
     }
     if (contact === "punch" && punchTarget !== null) {
-      fans.hit(player.position(), player.facing(), punchTarget);
+      fans?.hit(player.position(), player.facing(), punchTarget);
     }
     if (contact === "kick") {
       const point = player.position();
-      if (!anfieldStandAt(point)) balls.kick(point, kickYaw, room === "anfield", kickPower, kickLofted);
+      if (!anfieldStandAt(point)) balls?.kick(point, kickYaw, room === "anfield", kickPower, kickLofted);
     }
-    balls.update(dt);
-    stadium.update(dt);
-    if (anfield?.group.visible) anfield.update(dt, camera, preset.seatRange);
+    balls?.update(dt);
+    stadium?.update(dt);
     if (player.travelling()) rig.chase(player.facing(), dt);
-    fans.update(dt, elapsed);
+    fans?.update(dt, elapsed);
     built.forEach(({ animate }) => animate?.(elapsed));
 
     const position = player.position();
     const elevation = floorElevation(room, position);
-    vip.restroom.update(dt, position);
+    vip?.restroom.update(dt, position);
     if (pendingExit) {
       if (player.moving()) pendingExit = null;
       else {
-        const prompt = vip.restroom.prompt(position);
+        const prompt = vip?.restroom.prompt(position);
         if (prompt?.open && !prompt.moving) guideTo(pendingExit);
       }
     }
@@ -986,7 +1158,7 @@ export const createGalleryScene = ({
       return;
     }
     lighting.update(dt, { ...position, y: elevation }, room === "anfield", daylightLevel, preset.shadowHz);
-    lower.updateLighting(isBelowGallery(room) ? { ...position, y: elevation + 1.6 } : null);
+    lower?.updateLighting(isBelowGallery(room) ? { ...position, y: elevation + 1.6 } : null);
     avatar.root.position.set(position.x, elevation, position.z);
     avatar.setHeight(player.height());
     avatar.body.rotation.y = player.facing();
@@ -1004,9 +1176,10 @@ export const createGalleryScene = ({
     }
 
     const standSpot = room === "anfield" ? anfieldStandAt(position) : null;
-    const cameraLimit = vip.restroom.inside(position) && room === "vip" ? 1.1
+    const cameraLimit = room === "vip" && vip?.restroom.inside(position) ? 1.1
       : standSpot?.row ? (player.seated() ? 1.45 : 2.15) : undefined;
     rig.update(dt, position, elevation + player.height(), reduced, cameraLimit, stairCeilingAt(room, position));
+    if (anfield?.group.visible) anfield.update(dt, camera, preset.seatRange);
     // Keep the close-up and the view from a cramped doorway clear.
     avatar.root.visible = !rig.focused() && rig.reach() > 0.9;
     marker.group.visible = avatar.root.visible && room !== "stairs" && room !== "anfieldTunnel" && !standSpot;
@@ -1015,21 +1188,20 @@ export const createGalleryScene = ({
       nearbyClock = 0;
       const now = Date.now();
       if (anfield?.group.visible && Math.floor(now / 60_000) !== lightingMinute) updateAnfieldLighting(now);
-      if (room === "vip") vip.updateScreen(now);
+      if (room === "vip") vip?.updateScreen(now);
       if (room === "vip" || room === "anfield") updateFurniture();
       updateRestroom();
       updateNearby();
     }
     renderer.render(scene, camera);
-    completeFirstFrame();
   };
 
   const stopRendering = () => {
     renderer.setAnimationLoop(null);
-    window.clearTimeout(detailTimer);
     player.release();
     if (document.pointerLockElement === canvas) document.exitPointerLock();
     onRenderError();
+    completePreviewFrame();
     finishFirstFrame?.();
     finishFirstFrame = undefined;
   };
@@ -1045,6 +1217,7 @@ export const createGalleryScene = ({
 
   return {
     ready,
+    previewReady,
     setGraphics: (next) => {
       quality = next;
       qualityClock = 0;
@@ -1063,9 +1236,10 @@ export const createGalleryScene = ({
       rig.releaseFocus();
     },
     reset: () => {
-      balls.reset();
-      vip.restroom.reset();
+      balls?.reset();
+      vip?.restroom.reset();
       pendingExit = null;
+      pendingAnfieldTravel = null;
       chargeKick(false, true);
       player.release();
       rig.releaseFocus();
@@ -1127,7 +1301,7 @@ export const createGalleryScene = ({
     interactRestroom,
     dispose: () => {
       disposed = true;
-      window.clearTimeout(detailTimer);
+      completePreviewFrame();
       finishFirstFrame?.();
       renderer.setAnimationLoop(null);
       observer.disconnect();
@@ -1156,6 +1330,7 @@ export const createGalleryScene = ({
       surfaces.dispose();
       lighting.dispose();
       environment?.dispose();
+      environmentSource?.dispose();
       stadiumEnvironment?.dispose();
       stadiumSky?.dispose();
       renderer.dispose();

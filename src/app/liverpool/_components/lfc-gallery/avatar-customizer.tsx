@@ -42,6 +42,7 @@ const Choices = <T extends string,>({ label, labels, value, onChange }: ChoicesP
 export const AvatarCustomizer = ({
   choice,
   welcome,
+  preparingTour,
   onChange,
   onReset,
   onDone,
@@ -140,10 +141,11 @@ export const AvatarCustomizer = ({
       <Button
         type="button"
         size={welcome ? "lg" : "sm"}
+        disabled={preparingTour}
         className={welcome ? "h-12 flex-1 bg-[#b31130] px-5 text-base font-bold text-white shadow-lg shadow-black/30 hover:bg-[#cb1437] sm:h-14 sm:text-lg" : undefined}
         onClick={(event) => onDone(event.nativeEvent)}
       >
-        {welcome ? "Bắt đầu tham quan" : "Xong"}
+        {preparingTour ? "Đang chuẩn bị…" : welcome ? "Bắt đầu tham quan" : "Xong"}
       </Button>
     </div>
   </aside>

@@ -144,6 +144,7 @@ export type Pose = { x: number; z: number; yaw: number };
 export type GallerySceneOptions = {
   container: HTMLDivElement;
   fonts: GalleryFonts;
+  fontsReady: Promise<void>;
   initialStyle: VisitorStyle;
   fromHarbour: boolean;
   graphics: GraphicsQuality;
@@ -167,6 +168,7 @@ export type GallerySceneOptions = {
 
 export type GalleryHandle = {
   ready: Promise<void>;
+  previewReady: Promise<void>;
   setGraphics: (quality: GraphicsQuality) => void;
   walkToHarbour: () => void;
   focus: (id: string) => void;
@@ -192,6 +194,7 @@ export type AvatarCustomizerProps = {
   choice: VisitorStyle;
   /** First screen of a visit: the editor introduces the tour and starts it. */
   welcome: boolean;
+  preparingTour: boolean;
   onChange: <K extends keyof VisitorStyle>(key: K, value: VisitorStyle[K]) => void;
   onReset: () => void;
   onDone: (event: MouseEvent) => void;

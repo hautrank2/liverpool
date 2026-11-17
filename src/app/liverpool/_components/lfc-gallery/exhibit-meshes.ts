@@ -40,15 +40,15 @@ type Shared = {
   trophies: TrophyMaterials;
   pedestal: THREE.MeshStandardMaterial;
   trim: THREE.MeshStandardMaterial;
-  wood: THREE.MeshStandardMaterial;
+  wood: THREE.Material;
   glass: THREE.MeshStandardMaterial;
   edge: THREE.LineBasicMaterial;
   lamp: THREE.MeshBasicMaterial;
   beam: THREE.MeshBasicMaterial;
   shadow: THREE.MeshBasicMaterial;
-  locker: THREE.MeshStandardMaterial;
-  lockerBack: THREE.MeshStandardMaterial;
-  bench: THREE.MeshStandardMaterial;
+  locker: THREE.Material;
+  lockerBack: THREE.Material;
+  bench: THREE.Material;
   steel: THREE.MeshStandardMaterial;
 };
 

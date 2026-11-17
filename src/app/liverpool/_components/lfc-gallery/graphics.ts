@@ -1,5 +1,6 @@
 export const GRAPHICS_OPTIONS = {
   auto: "Tự động",
+  smooth: "Mượt",
   low: "Thấp",
   medium: "Trung bình",
   high: "Cao",
@@ -9,13 +10,14 @@ export const GRAPHICS_OPTIONS = {
 export type GraphicsQuality = keyof typeof GRAPHICS_OPTIONS;
 export type GraphicsPreset = Exclude<GraphicsQuality, "auto">;
 
-export const DEFAULT_GRAPHICS: GraphicsQuality = "ultra";
+export const DEFAULT_GRAPHICS: GraphicsQuality = "smooth";
 
 export const GRAPHICS_PRESETS = {
   low: { density: 0.8, pixels: 700_000, shadows: false, shadowHz: 0, seatRange: 0 },
   medium: { density: 1, pixels: 1_250_000, shadows: false, shadowHz: 0, seatRange: 10 },
-  high: { density: 1.5, pixels: 2_000_000, shadows: true, shadowHz: 30, seatRange: 21 },
-  ultra: { density: 2, pixels: 3_500_000, shadows: true, shadowHz: 30, seatRange: 40 },
+  smooth: { density: 1.25, pixels: 1_800_000, shadows: false, shadowHz: 0, seatRange: 8 },
+  high: { density: 1.5, pixels: 2_000_000, shadows: true, shadowHz: 16, seatRange: 21 },
+  ultra: { density: 2, pixels: 3_500_000, shadows: true, shadowHz: 20, seatRange: 40 },
 } satisfies Record<GraphicsPreset, object>;
 
 const STORAGE_KEY = "lfc-graphics-quality-v2";

@@ -113,7 +113,7 @@ const createStand = (layer: number) => {
   }
   const seats = makeInstances(roundedBox(1, 1, 1, 0.1), chairs, layer);
   seats.name = "lfc-pitch-seats";
-  const fans = makeInstances(new THREE.SphereGeometry(0.5, 24, 16), people, layer);
+  const fans = makeInstances(new THREE.SphereGeometry(0.5, 10, 8), people, layer);
   fans.name = "lfc-pitch-spectators";
   return [seats, fans];
 };
@@ -125,7 +125,7 @@ export const createStadium = (decorLayer: number, surfaces: Surfaces) => {
   const pitchDepth = PITCH.maxZ - PITCH.minZ;
   const centreX = (PITCH.minX + PITCH.maxX) / 2;
   const centreZ = (PITCH.minZ + PITCH.maxZ) / 2;
-  const turf = surfaces.material("turf", "#77b36b", 2);
+  const turf = surfaces.material("turf", "#639551");
   const grass = new THREE.Mesh(
     new THREE.PlaneGeometry(pitchWidth, pitchDepth),
     turf,

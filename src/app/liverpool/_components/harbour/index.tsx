@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "~/components/ui/button";
 import type { HarbourMove, mountHarbour } from "./scene";
 
-const GALLERY_URL = "/liverpool?scene=gallery&entry=harbour";
+const GALLERY_URL = "/?scene=gallery&entry=harbour";
 const CONTROLS = [
   ["turnLeft", "Xoay trái", ArrowLeft],
   ["forward", "Đi tới", ArrowUp],
