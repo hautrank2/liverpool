@@ -1,0 +1,28 @@
+/* Scoped tokens so /liverpool can wear club colours without touching the
+   utility app's global dark theme. */
+.lfc-gallery {
+  --background: #0f0a0b;
+  --foreground: #f4ede1;
+  --card: #170f11;
+  --card-foreground: #f4ede1;
+  --popover: #170f11;
+  --popover-foreground: #f4ede1;
+  --primary: #c8102e;
+  --primary-foreground: #fff7f0;
+  --secondary: #2a1b1d;
+  --secondary-foreground: #f4ede1;
+  --muted: #231719;
+  --muted-foreground: #b9aaa4;
+  --accent: #33201f;
+  --accent-foreground: #f4ede1;
+  --border: #3b292a;
+  --input: #46302f;
+  --ring: #dcb45c;
+  --lfc-gold: #dcb45c;
+}
+
+.lfc-viewport canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}

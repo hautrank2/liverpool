@@ -1,0 +1,47 @@
+export const SEASON_STATS = {
+  season: "2026–27",
+  competition: "Premier League",
+  verified: "16/11/2026",
+  matches: 10,
+  through: "08/11/2026",
+  source: "https://lfcclick.com/liverpool-player-stats/",
+  results: "https://www.liverpoolfc.com/matches/mens-team/results/2026/premier-league",
+  matchweekReport: "https://www.premierleague.com/en/news/4757005/liverpool-up-to-fourth-after-win-at-palace",
+};
+
+// Locker roster totals through Liverpool’s 3–1 win at Crystal Palace on 8 November (Matchweek 10).
+const byShirt: Partial<Record<number, [appearances: number, goals: number, assists: number]>> = {
+  1: [10, 0, 0],
+  2: [3, 0, 0],
+  3: [0, 0, 0],
+  4: [10, 0, 0],
+  5: [10, 0, 0],
+  6: [10, 0, 0],
+  7: [10, 1, 3],
+  8: [8, 1, 1],
+  9: [9, 7, 0],
+  10: [10, 1, 0],
+  12: [0, 0, 0],
+  14: [1, 0, 0],
+  15: [0, 0, 0],
+  18: [8, 1, 3],
+  21: [4, 0, 0],
+  22: [0, 0, 0],
+  23: [9, 2, 0],
+  25: [0, 0, 0],
+  28: [0, 0, 0],
+  29: [8, 0, 3],
+  30: [5, 0, 0],
+  33: [10, 0, 0],
+  38: [7, 0, 1],
+  42: [8, 0, 0],
+  44: [0, 0, 0],
+  53: [0, 0, 0],
+  56: [0, 0, 0],
+  67: [8, 0, 0],
+  73: [8, 0, 0],
+  76: [0, 0, 0],
+  95: [0, 0, 0],
+};
+
+export const playerSeasonStats = (number: number) => byShirt[number];
