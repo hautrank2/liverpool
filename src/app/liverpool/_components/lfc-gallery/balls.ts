@@ -14,7 +14,7 @@ import {
   ROOMS,
 } from "./layout";
 import { createFloorCollision } from "./navigation";
-import type { Obstacle, Vec2 } from "./type";
+import type { Box, Obstacle, Vec2 } from "./type";
 
 const BALL_RADIUS = 0.115;
 const KICK_REACH = 1.8;
@@ -25,6 +25,8 @@ const STYLES = {
   match: { base: "#e6edf0", ink: "#214c85", detail: "#de274f", sides: 4 },
   training: { base: "#e9c72d", ink: "#203b38", detail: "#568841", sides: 3 },
 };
+export type BallSpec = { id: string; x: number; z: number; style: keyof typeof STYLES };
+export type BallWorld = { area: Box; floor: number; balls: BallSpec[]; ceilingAt?: (point: Vec2) => number };
 const BALLS = [
   { id: "classic", x: 0.66, z: 4.23, style: "classic" },
   { id: "match", x: 2.25, z: 4.35, style: "match" },
@@ -92,8 +94,9 @@ export const createBalls = (
   obstacles: Obstacle[],
   shadowMap: THREE.Texture,
   onGoal: (goalIndex: number, anfield: boolean) => void,
+  world?: BallWorld,
 ) => {
-  const keepInside = createFloorCollision(BALL_RADIUS, 0.025);
+  const keepInside = createFloorCollision(BALL_RADIUS, 0.025, world ? { area: world.area } : undefined);
   const keepInAnfield = createFloorCollision(BALL_RADIUS, 0.025, { area: ROOMS.anfield });
   const geometry = new THREE.SphereGeometry(BALL_RADIUS, 32, 24);
   const shadowGeometry = new THREE.PlaneGeometry(0.46, 0.46);
@@ -101,12 +104,12 @@ export const createBalls = (
   const materials = Object.fromEntries(Object.entries(STYLES).map(([id, style]) => [
     id, new THREE.MeshStandardMaterial({ map: ballTexture(style), roughness: 0.47, metalness: 0 }),
   ]));
-  const makeBall = (spec: (typeof BALLS | typeof ANFIELD_BALLS)[number], anfield: boolean) => {
+  const makeBall = (spec: BallSpec, anfield: boolean) => {
     const mesh = new THREE.Mesh(geometry, materials[spec.style]);
     mesh.name = `lfc-ball-${spec.id}`;
     const clampPosition = anfield ? keepInAnfield : keepInside;
     const spawn = clampPosition(spec.x, spec.z, obstacles);
-    const floor = anfield ? ANFIELD_LEVEL : 0;
+    const floor = world?.floor ?? (anfield ? ANFIELD_LEVEL : 0);
     mesh.position.set(spawn.x, floor + BALL_RADIUS, spawn.z);
     const shadow = new THREE.Mesh(shadowGeometry, new THREE.MeshBasicMaterial({
       map: shadowMap, transparent: true, opacity: 0.63, depthWrite: false,
@@ -116,7 +119,8 @@ export const createBalls = (
     scene.add(mesh, shadow);
     return { mesh, shadow, spawn, floor, anfield, clampPosition, velocity: new THREE.Vector3(), shot: false };
   };
-  const balls = [...BALLS.map((spec) => makeBall(spec, false)), ...ANFIELD_BALLS.map((spec) => makeBall(spec, true))];
+  const balls = world ? world.balls.map((spec) => makeBall(spec, false))
+    : [...BALLS.map((spec) => makeBall(spec, false)), ...ANFIELD_BALLS.map((spec) => makeBall(spec, true))];
 
   return {
     targets: balls.map(({ mesh }) => mesh),
@@ -178,7 +182,7 @@ export const createBalls = (
             velocity.x *= 0.84;
             velocity.z *= 0.84;
           }
-          const ceiling = ball.floor + ROOMS[roomAt(x, z)].height - BALL_RADIUS;
+          const ceiling = (world ? world.ceilingAt?.({ x, z }) ?? Infinity : ball.floor + ROOMS[roomAt(x, z)].height) - BALL_RADIUS;
           if (!ball.anfield && nextY > ceiling) {
             nextY = ceiling;
             velocity.y = -Math.abs(velocity.y) * 0.5;
@@ -198,7 +202,7 @@ export const createBalls = (
               velocity.z -= 1.68 * inwardSpeed * nz / correction;
             }
           }
-          {
+          if (!world) {
             const along = ball.anfield ? x : z;
             const nextAlong = ball.anfield ? next.x : next.z;
             const across = ball.anfield ? z : x;
@@ -250,6 +254,11 @@ export const createBalls = (
         shadow.scale.setScalar(1 + lift * 0.3);
         shadow.material.opacity = 0.63 / (1 + lift * 0.7);
       }
+    },
+    dispose: () => {
+      for (const { mesh, shadow } of balls) { mesh.removeFromParent(); shadow.removeFromParent(); shadow.material.dispose(); }
+      geometry.dispose(); shadowGeometry.dispose();
+      for (const material of Object.values(materials)) { material.map?.dispose(); material.dispose(); }
     },
     reset: () => {
       for (const ball of balls) {

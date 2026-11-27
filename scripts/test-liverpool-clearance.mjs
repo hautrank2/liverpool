@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { test } from "node:test";
-import { Box3, Matrix4, MeshStandardMaterial, PerspectiveCamera, Texture, TextureLoader, Triangle, Vector3 } from "three";
+import { Box3, Matrix4, Mesh, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry, Raycaster, Texture, TextureLoader, Triangle, Vector3 } from "three";
 
 registerHooks({
   resolve(specifier, context, nextResolve) {
@@ -19,6 +19,91 @@ const { createAnfield } = await import("../src/app/liverpool/_components/lfc-gal
 const { indoorVolumes } = await import("../src/app/liverpool/_components/lfc-gallery/stand-clearance.ts");
 const { ANFIELD_LEVEL, ANFIELD_STANDS, anfieldStandPoint, anfieldStandRows } = await import("../src/app/liverpool/_components/lfc-gallery/layout.ts");
 const { createSurfaces } = await import("../src/app/liverpool/_components/lfc-gallery/surfaces.ts");
+const { createNextGameBanner } = await import("../src/app/liverpool/_components/lfc-gallery/next-game-banner.ts");
+const { NEXT_MATCH } = await import("../src/app/liverpool/_data/next-match.ts");
+const { createAnfieldTunnel } = await import("../src/app/liverpool/_components/lfc-gallery/anfield-tunnel.ts");
+const { ANFIELD_GATE } = await import("../src/app/liverpool/_components/lfc-gallery/layout.ts");
+
+test("stadium entrance is a thick masonry wall with an unobstructed player tunnel", () => {
+  const tunnel = createAnfieldTunnel({ sign: () => new Texture() }, { material: () => new MeshStandardMaterial() });
+  tunnel.group.updateMatrixWorld(true);
+  const portal = tunnel.group.getObjectByName("anfield-stadium-entrance-wall");
+  const bounds = new Box3().setFromObject(portal);
+  assert.ok(bounds.max.x - bounds.min.x >= 20);
+  assert.ok(bounds.max.y - ANFIELD_LEVEL >= 5.25);
+  const origin = new Vector3(ANFIELD_GATE.x, ANFIELD_LEVEL + 1.75, ANFIELD_GATE.z + 2);
+  const ray = new Raycaster(origin, new Vector3(0, 0, -1), 0, 4);
+  assert.equal(ray.intersectObject(portal, true).length, 0, "keep the full-height passage open");
+  ray.ray.origin.x += 4;
+  assert.ok(ray.intersectObject(portal, true).length > 0);
+  assert.equal(tunnel.obstacles.length, 2, "collisions follow both solid wings");
+});
+
+test("match banner keeps readable pixel width at a distance and hides outside the view", () => {
+  const oldDocument = globalThis.document;
+  const element = () => ({ children: [], style: {}, hidden: false, textContent: "",
+    append(...children) { this.children.push(...children); }, remove() { this.removed = true; },
+    setAttribute() {}, addEventListener() {} });
+  globalThis.document = { createElement: element };
+  const container = { ...element(), clientWidth: 1000, clientHeight: 700 };
+  const screen = new Mesh(new PlaneGeometry(20, 4.6875), new MeshStandardMaterial());
+  screen.position.set(0, 12, -100);
+  const camera = new PerspectiveCamera(70, 1000 / 700, 0.05, 215);
+  camera.position.set(0, 2, 0);
+  const aim = (x, y, z) => { camera.lookAt(x, y, z); camera.updateMatrixWorld(true); };
+  const banner = createNextGameBanner(container, screen);
+  const root = container.children[0];
+  try {
+    banner.setMatch(NEXT_MATCH, true);
+    assert.equal(root.children[1].children[0].textContent, NEXT_MATCH.home);
+    assert.equal(root.children[1].children[2].textContent, NEXT_MATCH.away);
+    for (const distance of [80, 140, 190]) {
+      screen.position.z = -distance;
+      aim(0, 12, -distance);
+      banner.update(camera, true);
+      assert.equal(root.hidden, false);
+      assert.equal(root.style.width, "320px", "text must not shrink with the distant screen");
+      assert.ok(!root.style.transform.includes("NaN"));
+    }
+    container.clientWidth = 320;
+    banner.update(camera, true);
+    assert.equal(root.style.width, "296px", "fits a narrow viewport");
+    banner.update(camera, false);
+    assert.equal(root.hidden, true, "hide while inside rooms or behind the tunnel roof");
+    aim(0, 2, 10);
+    banner.update(camera, true);
+    assert.equal(root.hidden, true, "hide when looking away");
+    camera.position.z = -200;
+    aim(0, 12, -190);
+    banner.update(camera, true);
+    assert.equal(root.hidden, true, "hide the back face of the board");
+    banner.dispose();
+    assert.equal(root.removed, true);
+  } finally {
+    screen.geometry.dispose();
+    screen.material.dispose();
+    if (oldDocument === undefined) delete globalThis.document;
+    else globalThis.document = oldDocument;
+  }
+});
+
+test("the stadium match board can be hit across the pitch without extending other interaction ranges", () => {
+  const stadium = createAnfield({ sign: () => new Texture(), banner: () => new Texture(), nextMatch: () => new Texture() },
+    { material: () => new MeshStandardMaterial() });
+  stadium.group.updateMatrixWorld(true);
+  try {
+    const board = stadium.group.getObjectByName("lfc-dalglish-next-match");
+    const screen = board.children.find((mesh) => mesh.geometry.type === "PlaneGeometry");
+    const target = screen.getWorldPosition(new Vector3());
+    const origin = target.clone().add(new Vector3(-8, -2, -90));
+    const ray = new Raycaster(origin, target.clone().sub(origin).normalize(), 0, 18);
+    const hit = stadium.hitMatchBoard(ray);
+    assert.ok(hit && hit.distance > 80, "a click or aimed punch reaches the distant board");
+    assert.equal(ray.far, 18, "exhibit, crowd and ball interactions retain their normal range");
+    stadium.group.visible = false;
+    assert.equal(stadium.hitMatchBoard(ray), null, "the board cannot be hit from a hidden room");
+  } finally { stadium.dispose(); }
+});
 
 test("actual stadium seats, red barriers and roof supports stay outside every indoor room", () => {
   const stadium = createAnfield({ sign: () => new Texture(), banner: () => new Texture(), nextMatch: () => new Texture() },
@@ -74,7 +159,7 @@ test("actual stadium seats, red barriers and roof supports stay outside every in
   }
 });
 
-test("Anfield builds one stand per step and keeps rounded seats near the camera", () => {
+test("Anfield construction yields within a stand and keeps rounded seats near the camera", () => {
   const stadium = createAnfield({ sign: () => new Texture(), banner: () => new Texture(), nextMatch: () => new Texture() },
     { material: () => new MeshStandardMaterial() }, true);
   const stands = () => stadium.group.children.filter(({ name }) => name.startsWith("lfc-stand-"));
@@ -83,11 +168,16 @@ test("Anfield builds one stand per step and keeps rounded seats near the camera"
     const pitch = stadium.group.getObjectByName("lfc-anfield-turf");
     assert.equal(pitch.geometry.attributes.position.count / 3, 24);
     assert.equal(stands().length, 0);
-    for (let index = 0; index < ANFIELD_STANDS.length; index += 1) {
-      assert.equal(stadium.buildNextStand(), index === ANFIELD_STANDS.length - 1);
-      assert.equal(stands().length, index + 1);
+    assert.equal(stadium.buildNextPart(0), false);
+    assert.equal(stands().length, 1);
+    assert.equal(batches(stands()[0]).length, 0, "yield after a row, before building the seat batches");
+    let steps = 1;
+    while (!stadium.buildNextPart(0)) {
+      steps += 1;
+      assert.ok(steps < 2000, "construction must complete in a bounded number of steps");
     }
-    assert.ok(stadium.buildNextStand());
+    assert.ok(steps > ANFIELD_STANDS.length, "split the work more finely than one entire stand");
+    assert.ok(stadium.buildNextPart());
     assert.equal(stands().length, ANFIELD_STANDS.length);
 
     const camera = new PerspectiveCamera();

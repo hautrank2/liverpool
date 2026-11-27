@@ -8,6 +8,7 @@ import {
   LOWER_DOORS,
   LOWER_ELEVATION,
   LOWER_PITCH_DOOR,
+  LOWER_STAIR_DOOR,
   PITCH_LANDING,
   PITCH_RAMP,
   PITCH_TUNNEL,
@@ -96,7 +97,7 @@ export const createLowerLevel = (painter: Painter, surfaces: Surfaces) => {
     room.position.y = LOWER_ELEVATION;
   };
 
-  const lowerStairOpening = { x: STAIR_DOOR.x, halfWidth: (STAIRS.maxX - STAIRS.minX) / 2, height: 2.62 };
+  const lowerStairOpening = LOWER_STAIR_DOOR;
   makeRoom("lower", "#c6aaa1", {
     north: [opening(lowerStairOpening)],
     south: [...Object.values(LOWER_DOORS).map((door) => ({ ...opening(door), casing: "through" as const })), opening(ANFIELD_LOWER_DOOR)],
@@ -115,6 +116,7 @@ export const createLowerLevel = (painter: Painter, surfaces: Surfaces) => {
   sign("SÂN ANFIELD", ANFIELD_LOWER_DOOR.x, 2.84, ANFIELD_LOWER_DOOR.z - 0.055);
   const anfieldTunnel = createAnfieldTunnel(painter, surfaces);
   group.add(anfieldTunnel.group);
+  obstacles.push(...anfieldTunnel.obstacles);
   lampPositions.push(...anfieldTunnel.lamps);
 
   const shaftWidth = STAIRS.maxX - STAIRS.minX;

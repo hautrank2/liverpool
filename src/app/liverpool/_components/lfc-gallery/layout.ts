@@ -117,6 +117,16 @@ export const anfieldStandRows = (stand: AnfieldStand) => {
 
 export type AnfieldRow = ReturnType<typeof anfieldStandRows>[number][number];
 
+export const anfieldCanopy = (stand: AnfieldStand) => {
+  const row = anfieldStandRows(stand).at(-1)!.at(-1)!;
+  return {
+    height: row.height + ANFIELD_STAND_ROW.rise + 0.45 + (stand.name === "Main Stand" ? 8.1 : 2.1),
+    depth: row.depth + ANFIELD_STAND_ROW.depth + ANFIELD_STAND_ROW.tierGap,
+  };
+};
+
+const standRoofs = ANFIELD_STANDS.map((stand) => ({ stand, ...anfieldCanopy(stand) }));
+
 export const anfieldRowLimits = (stand: AnfieldStand): [number, number] =>
   // The Main Stand's other section sits above the player tunnel and indoor rooms.
   [-stand.width / 2, stand.name === "Main Stand" ? stand.centre - LOWER.maxX - 0.6 : stand.width / 2];
@@ -156,6 +166,8 @@ export const DOORS: Record<"gallery" | "dressing", { x: number; halfWidth: numbe
 export const EXIT = { z: 10.8, halfWidth: 1.1, height: 2.7 } as const;
 
 export const HARBOUR_EXIT: Pose = { x: CORRIDOR.minX + 0.4, z: EXIT.z, yaw: Math.PI / 2 };
+// Leave room for the 3.4 m chase camera behind visitors arriving from the port.
+export const HARBOUR_ENTRY: Pose = { x: CORRIDOR.minX + 4.8, z: EXIT.z, yaw: -Math.PI / 2 };
 
 export const PITCH_GATE = { x: CORRIDOR.maxX, z: 10.8, halfWidth: 1.32, height: 2.75 } as const;
 export const LOWER_PITCH_DOOR = { x: LOWER.maxX, z: 26.95, halfWidth: 1.25, height: 2.55 } as const;
@@ -163,6 +175,7 @@ export const TUNNEL_TURN = { x: 31.95, z: PITCH_TUNNEL.minZ, halfWidth: 1.25, he
 export const PITCH_TUNNEL_GATE = { ...TUNNEL_TURN, z: PITCH.maxZ } as const;
 export const VIP_DOOR = { x: 16.6, z: CORRIDOR.maxZ, halfWidth: 1.22, height: 2.64 } as const;
 export const STAIR_DOOR = { x: 8.3, z: CORRIDOR.maxZ, halfWidth: 1.24, height: 2.64 } as const;
+export const LOWER_STAIR_DOOR = { ...STAIR_DOOR, z: STAIRS.maxZ, halfWidth: (STAIRS.maxX - STAIRS.minX) / 2, height: 2.62 } as const;
 export const ANFIELD_LOWER_DOOR = { x: ANFIELD_TUNNEL_X, z: LOWER.maxZ, halfWidth: 1.25, height: 2.55 } as const;
 export const ANFIELD_GATE = { x: ANFIELD_TUNNEL_X, z: ANFIELD_TUNNEL.maxZ, halfWidth: ANFIELD_TUNNEL_HALF_WIDTH, height: ANFIELD_TUNNEL.height } as const;
 export const LOWER_DOORS: Record<LowerRoom, { x: number; z: number; halfWidth: number; height: number; label: string }> = {
@@ -283,8 +296,40 @@ export const floorElevation = (room: RoomId, { x, z }: Vec2) => {
   return isBelowGallery(room) ? LOWER_ELEVATION : 0;
 };
 
-export const stairCeilingAt = (room: RoomId, point: Vec2) =>
-  room === "anfieldTunnel" ? floorElevation(room, point) + ANFIELD_TUNNEL.height : Infinity;
+const ceilingHeaders = [
+  { door: STAIR_DOOR, axis: "z", base: 0 },
+  { door: LOWER_STAIR_DOOR, axis: "z", base: LOWER_ELEVATION },
+  { door: ANFIELD_LOWER_DOOR, axis: "z", base: LOWER_ELEVATION },
+  { door: ANFIELD_GATE, axis: "z", base: ANFIELD_LEVEL },
+  { door: LOWER_PITCH_DOOR, axis: "x", base: LOWER_ELEVATION },
+  { door: TUNNEL_TURN, axis: "z", base: 0 },
+  { door: PITCH_TUNNEL_GATE, axis: "z", base: 0 },
+] as const;
+
+/** Ceiling undersides and stair doorway headers, in world coordinates. */
+export const stairCeilingAt = (room: RoomId, point: Vec2) => {
+  let ceiling = room === "stairs" ? STAIRS.height - 0.06
+    : room === "pitch" || room === "anfield" ? Infinity
+      : floorElevation(room, point) + ROOMS[room].height;
+  if (room === "anfield") {
+    for (const { stand, height, depth } of standRoofs) {
+      const along = (point[stand.axis] - stand.edge) * stand.direction;
+      const across = stand.axis === "x" ? point.z - stand.centre : point.x - stand.centre;
+      if (along >= depth * 0.365 && along <= depth * 1.035 && Math.abs(across) <= (stand.width + 1) / 2) {
+        ceiling = Math.min(ceiling, ANFIELD_LEVEL + height - 0.32);
+      }
+    }
+  }
+  for (const { door, axis, base } of ceilingHeaders) {
+    const across = axis === "z" ? "x" : "z";
+    const thickness = door === ANFIELD_GATE ? 0.4 : 0.11;
+    if (Math.abs(point[axis] - door[axis]) <= WALKER_RADIUS + thickness &&
+      Math.abs(point[across] - door[across]) <= door.halfWidth + WALKER_RADIUS) {
+      ceiling = Math.min(ceiling, base + door.height);
+    }
+  }
+  return ceiling;
+};
 
 type Spot = { anchor: Vec3; facing: Vec2 };
 
