@@ -31,12 +31,12 @@ import {
   EXIT,
   floorElevation,
   HARBOUR_EXIT,
+  HARBOUR_ENTRY,
   isBelowGallery,
   LOCKER,
   LOWER_ENTRY,
   PITCH_CORRIDOR,
   PITCH_ENTRY,
-  PITCH_GATE,
   PITCH_TUNNEL_GATE,
   roomAt,
   seesAnfield,
@@ -45,7 +45,6 @@ import {
   stairCeilingAt,
   START_POSE,
   VIP_CORRIDOR,
-  VIP_DOOR,
   VIP_ENTRY,
   WALKER_RADIUS,
   ZONE_ROOM,
@@ -54,6 +53,7 @@ import { createLowerLevel } from "./lower-level";
 import { crossesObstacle, resolve, yawToward } from "./navigation";
 import { PALETTE } from "./palette";
 import { createPlayer, KICK_DURATION } from "./player";
+import { createShotController } from "./shot";
 import { createArchitecture } from "./room";
 import { createStadium } from "./stadium";
 import { stadiumLightingAt } from "./stadium-light";
@@ -313,21 +313,23 @@ export const createGalleryScene = ({
   const buildAnfieldStep = () => {
     if (anfieldReady) return;
     if (!anfield) {
-      anfield = createAnfield(painter, surfaces, true);
+      anfield = createAnfield(painter, surfaces, true, container, () => {
+        player.release();
+        player.stopTravel();
+        chargeKick(false, true);
+      });
       anfield.group.visible = false;
       scene.add(anfield.group);
       return;
     }
-    anfieldReady = anfield.buildNextStand();
+    anfieldReady = anfield.buildNextPart();
     if (!anfieldReady) return;
     staticObstacles.push(...anfield.obstacles);
     ballObstacles.push(...anfield.obstacles);
     architecture.add(...anfield.cameraFloors);
   };
   let balls: ReturnType<typeof createBalls> | undefined;
-  const spawn = fromHarbour
-    ? { ...HARBOUR_EXIT, x: HARBOUR_EXIT.x + 1.35, yaw: -Math.PI / 2 }
-    : START_POSE;
+  const spawn = fromHarbour ? HARBOUR_ENTRY : START_POSE;
   const player = createPlayer(staticObstacles, spawn, () => fans?.obstacles() ?? [], furniture);
 
   function* buildGallery() {
@@ -478,21 +480,6 @@ export const createGalleryScene = ({
     if (isBelowGallery(destination) || destination === "anfield") loadLower();
   };
 
-  const warmNearbyRooms = (position: Vec2) => {
-    if (lower && vip && stadium && anfieldReady) return;
-    const near = (door: Vec2, distance: number) => Math.hypot(position.x - door.x, position.z - door.z) < distance;
-    if (!lower && (near(STAIR_DOOR, 7) || near(PITCH_TUNNEL_GATE, 7))) {
-      loadLower();
-    } else if (!vip && near(VIP_DOOR, 7)) {
-      loadVip();
-    } else if (!stadium && (near(PITCH_GATE, 8) || near(PITCH_TUNNEL_GATE, 7))) {
-      loadPitch();
-    } else if (!anfieldReady && (near(VIP_DOOR, 5) || (isBelowGallery(room) && near(ANFIELD_LOWER_DOOR, 8)))) {
-      requestSky();
-      buildAnfieldStep();
-    }
-  };
-
   const updateAnfieldLighting = (now: number) => {
     lightingMinute = Math.floor(now / 60_000);
     const { daylight, horizonGlow, floodlight } = stadiumLightingAt(now);
@@ -558,9 +545,7 @@ export const createGalleryScene = ({
   };
 
   let pendingExit: typeof START_POSE | null = null;
-  let pendingAnfieldTravel: typeof START_POSE | null = null;
   const guideTo = (target: typeof START_POSE) => {
-    pendingAnfieldTravel = null;
     chargeKick(false, true);
     reduced = reducedMotion();
     const restroom = room === "vip" ? vip?.restroom : undefined;
@@ -579,18 +564,10 @@ export const createGalleryScene = ({
     player.release();
     const destination = roomAt(target.x, target.z);
     loadRoom(destination);
-    if (reduced && seesAnfield(destination) && !anfieldReady) {
-      // Build one stand per frame before teleporting past the preload radius.
-      player.stopTravel();
-      pendingAnfieldTravel = target;
-      requestSky();
-      return;
-    }
     player.travelTo(target, target.yaw, reduced, () => rig.reset(target.yaw, target === VIP_ENTRY ? 0.2 : undefined));
   };
 
   const focusExhibit = (exhibit: Exhibit) => {
-    pendingAnfieldTravel = null;
     chargeKick(false, true);
     reduced = reducedMotion();
     rig.releaseFocus();
@@ -626,6 +603,8 @@ export const createGalleryScene = ({
     }
     raycaster.setFromCamera(pointer, camera);
     const hit = raycaster.intersectObjects(pickTargets, true)[0];
+    const boardHit = room === "anfield" ? anfield?.hitMatchBoard(raycaster) : null;
+    if (boardHit && (!hit || boardHit.distance < hit.distance)) return { point: boardHit.point, matchBoard: true };
     if (!hit) return null;
     for (let object: THREE.Object3D | null = hit.object; object; object = object.parent) {
       const { exhibitId, fanId } = object.userData;
@@ -647,10 +626,6 @@ export const createGalleryScene = ({
   let kickYaw = START_POSE.yaw;
   let kickPower = 0.25;
   let kickLofted = false;
-  let lofted = false;
-  let chargeStarted: number | null = null;
-  let shownPower = -1;
-  let chargeSource: "mouse" | "key" | "touch" | null = null;
 
   const inspect = (id: string) => {
     player.stopTravel();
@@ -662,12 +637,13 @@ export const createGalleryScene = ({
     player.stopTravel();
     const yaw = hit ? yawToward(player.position(), hit.point) : rig.yaw();
     if (player.punch(yaw)) punchTarget = hit?.fanId ?? null;
+    if (hit?.matchBoard) anfield?.openMatchBoard();
     if (hit?.exhibitId) inspect(hit.exhibitId);
   };
 
   const punch = () => {
     const hit = pick();
-    if (hit?.exhibitId && exhibitById(hit.exhibitId)?.kind === "player") {
+    if (hit?.matchBoard || (hit?.exhibitId && exhibitById(hit.exhibitId)?.kind === "player")) {
       interact(hit);
       return;
     }
@@ -682,30 +658,17 @@ export const createGalleryScene = ({
     player.stopTravel();
     kickYaw = yaw;
     kickPower = power;
-    kickLofted = lofted;
+    kickLofted = shotController.lofted();
   };
 
-  const chargeKick = (active: boolean, cancel = false, source: typeof chargeSource = "touch") => {
-    if (active) {
-      if (finishFirstFrame || previewing || player.seated() || chargeStarted !== null) return;
-      chargeStarted = performance.now();
-      chargeSource = source;
-      shownPower = 0;
-      player.stopTravel();
-      onShotChange({ charging: true, power: 0, lofted });
-      return;
-    }
-    if (chargeStarted === null || (!cancel && chargeSource !== source)) return;
-    const power = Math.min(1, (performance.now() - chargeStarted) / 1250);
-    chargeStarted = null;
-    chargeSource = null;
-    onShotChange({ charging: false, power: 0, lofted });
-    if (!cancel) kick(power);
-  };
-  const toggleLoft = () => {
-    lofted = !lofted;
-    onShotChange({ charging: chargeStarted !== null, power: Math.max(0, shownPower), lofted });
-  };
+  const shotController = createShotController({
+    allowed: () => !finishFirstFrame && !previewing && !player.seated(),
+    onStart: () => player.stopTravel(),
+    onChange: onShotChange,
+    onKick: (power) => kick(power),
+  });
+  const chargeKick = shotController.charge;
+  const toggleLoft = shotController.toggle;
   const updateRestroom = () => onRestroomChange(room === "vip" ? vip?.restroom.prompt(player.position()) ?? null : null);
   const interactRestroom = (action: "door" | "lock") => {
     if (room !== "vip" || !vip) return;
@@ -789,8 +752,10 @@ export const createGalleryScene = ({
       Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) <= CLICK_SLOP;
     drag = null;
     if (!clicked || previewing) return;
-    if (event.pointerType === "mouse" && typeof canvas.requestPointerLock === "function") lock();
-    else interact(pick(event.clientX, event.clientY));
+    const hit = pick(event.clientX, event.clientY);
+    if (hit?.matchBoard) interact(hit);
+    else if (event.pointerType === "mouse" && typeof canvas.requestPointerLock === "function") lock();
+    else interact(hit);
   };
 
   const onPointerCancel = (event: PointerEvent) => {
@@ -972,6 +937,22 @@ export const createGalleryScene = ({
     while (!fontsLoaded) yield;
     yield* buildGallery();
 
+    // Prepare every destination behind the avatar preview. Adding rooms while
+    // walking changes the light count and compiles new shaders in a live frame.
+    yield;
+    loadLower();
+    yield;
+    loadVip();
+    yield;
+    loadPitch();
+    yield;
+    while (!anfieldReady) {
+      buildAnfieldStep();
+      yield;
+    }
+    // Include the bowl in shader preparation before it first becomes visible.
+    anfield!.group.visible = true;
+
     const textures = new Set<THREE.Texture>();
     scene.traverse((object) => {
       if (!(object instanceof THREE.Mesh || object instanceof THREE.LineSegments || object instanceof THREE.Sprite)) return;
@@ -994,6 +975,7 @@ export const createGalleryScene = ({
     applyEnvironment();
     yield;
     const elevation = floorElevation(room, spawn);
+    scene.updateMatrixWorld(true);
     rig.update(0, spawn, elevation, true);
     fans?.update(0, 0);
     lighting.update(1, { ...spawn, y: elevation }, false, daylightLevel, preset.shadowHz);
@@ -1012,6 +994,7 @@ export const createGalleryScene = ({
       renderer.render(scene, camera);
     } finally {
       renderer.setScissorTest(false);
+      anfield!.group.visible = seesAnfield(room);
       if (wasPreviewing) {
         preview.add(avatar.root);
         avatar.root.position.set(0, 0, 0);
@@ -1041,13 +1024,7 @@ export const createGalleryScene = ({
         }
       }
     }
-    if (chargeStarted !== null) {
-      const power = Math.min(1, Math.floor((performance.now() - chargeStarted) / 12.5) / 100);
-      if (power !== shownPower) {
-        shownPower = power;
-        onShotChange({ charging: true, power, lofted });
-      }
-    }
+    shotController.update();
     nearbyClock += dt;
     if (goalNotice > 0) {
       goalNotice = Math.max(0, goalNotice - dt);
@@ -1100,27 +1077,19 @@ export const createGalleryScene = ({
     }
     if (player.moving()) rig.releaseFocus();
 
-    if (turn || player.moving()) pendingAnfieldTravel = null;
-    if (pendingAnfieldTravel) {
-      buildAnfieldStep();
-      if (anfieldReady) guideTo(pendingAnfieldTravel);
-    } else {
-      warmNearbyRooms(player.position());
-    }
     const contact = player.update(dt, rig.yaw());
     const nextRoom = player.room();
     if (nextRoom !== room) {
       room = nextRoom;
       loadRoom(room);
       if (seesAnfield(room)) {
-        // Catch up if the player reaches the doorway before preloading finishes.
-        while (!anfieldReady) buildAnfieldStep();
         if (anfield) anfield.group.visible = true;
         requestSky();
         updateAnfieldLighting(Date.now());
       }
       else {
         if (anfield) anfield.group.visible = false;
+        anfield?.hideBanner();
         scene.background = indoorBackground;
         scene.environment = environment?.texture ?? null;
         scene.environmentIntensity = 0.55;
@@ -1184,7 +1153,10 @@ export const createGalleryScene = ({
     const cameraLimit = room === "vip" && vip?.restroom.inside(position) ? 1.1
       : standSpot?.row ? (player.seated() ? 1.45 : 2.15) : undefined;
     rig.update(dt, position, elevation + player.height(), reduced, cameraLimit, stairCeilingAt(room, position));
-    if (anfield?.group.visible) anfield.update(dt, camera, preset.seatRange);
+    if (anfield?.group.visible) {
+      anfield.update(dt, camera, preset.seatRange,
+        room === "anfield" && roomAt(camera.position.x, camera.position.z) === "anfield");
+    }
     // Keep the close-up and the view from a cramped doorway clear.
     avatar.root.visible = !rig.focused() && rig.reach() > 0.9;
     marker.group.visible = avatar.root.visible && room !== "stairs" && room !== "anfieldTunnel" && !standSpot;
@@ -1202,6 +1174,7 @@ export const createGalleryScene = ({
   };
 
   const stopRendering = () => {
+    anfield?.hideBanner();
     renderer.setAnimationLoop(null);
     player.release();
     if (document.pointerLockElement === canvas) document.exitPointerLock();
@@ -1246,7 +1219,6 @@ export const createGalleryScene = ({
       balls?.reset();
       vip?.restroom.reset();
       pendingExit = null;
-      pendingAnfieldTravel = null;
       chargeKick(false, true);
       player.release();
       rig.releaseFocus();
@@ -1268,6 +1240,7 @@ export const createGalleryScene = ({
       drag = null;
       if (active) {
         social.pause();
+        anfield?.hideBanner();
         if (document.pointerLockElement === canvas) document.exitPointerLock();
         player.release();
         previewFrame = "kit";

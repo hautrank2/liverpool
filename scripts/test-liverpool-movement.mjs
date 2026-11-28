@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { test } from "node:test";
-import { MeshStandardMaterial, Raycaster, Vector3 } from "three";
+import { MeshStandardMaterial, PerspectiveCamera, Raycaster, Vector3 } from "three";
 
 registerHooks({
   resolve(specifier, context, nextResolve) {
@@ -14,12 +14,32 @@ registerHooks({
 
 const { createArchitecture } = await import("../src/app/liverpool/_components/lfc-gallery/room.ts");
 const { createPlayer } = await import("../src/app/liverpool/_components/lfc-gallery/player.ts");
+const { createCameraRig } = await import("../src/app/liverpool/_components/lfc-gallery/camera-rig.ts");
 const {
   CORRIDOR, DOORS, ANFIELD_LEVEL, ANFIELD_SEAT, ANFIELD_STAIR_FLIGHT, ANFIELD_STANDS, ANFIELD_GATE, anfieldStandPoint, anfieldStandRows,
-  anfieldStandAt, floorElevation, roomAt,
+  anfieldStandAt, floorElevation, roomAt, stairCeilingAt, STAIR_DOOR, LOWER_STAIR_DOOR,
+  ANFIELD_LOWER_DOOR, LOWER_PITCH_DOOR, PITCH_TUNNEL_GATE, TUNNEL_TURN, STAIRS, PITCH_RAMP,
+  anfieldCanopy, anfieldAisleLength,
+  HARBOUR_ENTRY,
 } = await import("../src/app/liverpool/_components/lfc-gallery/layout.ts");
 const { anfieldSurface } = await import("../src/app/liverpool/_components/lfc-gallery/anfield-surface.ts");
 const { NEXT_MATCH, nextMatchSchema, matchSchedule } = await import("../src/app/liverpool/_data/next-match.ts");
+
+test("arrival from the harbour leaves the chase camera inside the corridor on the first frame", () => {
+  const painter = { sign: () => null, banner: () => null, runner: () => null, rug: () => null };
+  const architecture = createArchitecture(painter, { material: () => new MeshStandardMaterial() });
+  architecture.updateMatrixWorld(true);
+  const camera = new PerspectiveCamera(60, 16 / 9, 0.05, 60);
+  const rig = createCameraRig(camera, architecture, HARBOUR_ENTRY.yaw, []);
+  rig.update(0, HARBOUR_ENTRY, 0, true);
+  camera.updateMatrixWorld(true);
+  assert.equal(roomAt(HARBOUR_ENTRY.x, HARBOUR_ENTRY.z), "corridor");
+  assert.equal(roomAt(camera.position.x, camera.position.z), "corridor");
+  assert.ok(camera.position.x > CORRIDOR.minX + 0.5, "camera starts clear of the opaque west wall");
+  assert.ok(rig.reach() > 3.3, "the visitor is framed at full distance immediately");
+  const visitor = new Vector3(HARBOUR_ENTRY.x, 1, HARBOUR_ENTRY.z).project(camera);
+  assert.ok(Math.abs(visitor.x) < 1 && Math.abs(visitor.y) < 1, "the visitor is visible without walking first");
+});
 
 test("the dressing-room entrance has a single casing and no protruding cladding", () => {
   const painter = { sign: () => null, banner: () => null, runner: () => null, rug: () => null };
@@ -169,6 +189,79 @@ test("a jump hits the Anfield tunnel ceiling and can land on the slope", () => {
     }
   }
 });
+
+test("stair and ramp ceilings use the actual flat and sloping roof heights", () => {
+  for (const z of [STAIRS.minZ + 0.8, (STAIRS.minZ + STAIRS.maxZ) / 2, STAIRS.maxZ - 0.8]) {
+    assert.equal(stairCeilingAt("stairs", { x: STAIR_DOOR.x, z }), STAIRS.height - 0.06);
+  }
+  for (const x of [PITCH_RAMP.start, (PITCH_RAMP.start + PITCH_RAMP.end) / 2, PITCH_RAMP.end]) {
+    const point = { x, z: LOWER_PITCH_DOOR.z };
+    assert.equal(stairCeilingAt("pitchTunnel", point), floorElevation("pitchTunnel", point) + 3.1);
+  }
+});
+
+for (const stand of ANFIELD_STANDS) {
+  test(`${stand.name}: jumps on the covered stair aisle stop below the canopy`, () => {
+    const point = anfieldStandPoint(stand, 0, anfieldAisleLength(stand) - 0.75);
+    const roof = ANFIELD_LEVEL + anfieldCanopy(stand).height - 0.32;
+    assert.equal(stairCeilingAt("anfield", point), roof);
+    for (const fps of [15, 60, 144]) {
+      const player = createPlayer([], { ...point, yaw: stand.yaw }, () => []);
+      let lift = 0;
+      player.jump();
+      for (let frame = 0; frame < fps; frame += 1) {
+        player.update(1 / fps, stand.yaw);
+        lift = Math.max(lift, player.height());
+        assert.ok(worldY(player) + 2.02 <= roof + 1e-5, "the head never passes through the canopy underside");
+      }
+      assert.ok(lift > 0.1, "jumping is still possible under the roof");
+      settle(player);
+      assert.ok(!player.motion(0).airborne);
+      player.hold("forward", true);
+      player.setRun(true);
+      for (let frame = 0; frame < fps; frame += 1) {
+        player.jump();
+        player.update(1 / fps, stand.yaw + Math.PI);
+        assert.ok(worldY(player) + 2.02 <= roof + 1e-5, "running uphill cannot push the head through the roof");
+      }
+    }
+  });
+}
+
+for (const [name, door, axis] of [
+  ["upper staircase", STAIR_DOOR, "z"],
+  ["lower staircase", LOWER_STAIR_DOOR, "z"],
+  ["Anfield stairs entrance", ANFIELD_LOWER_DOOR, "z"],
+  ["Anfield stairs exit", ANFIELD_GATE, "z"],
+  ["pitch ramp entrance", LOWER_PITCH_DOOR, "x"],
+  ["pitch ramp landing", TUNNEL_TURN, "z"],
+  ["pitch landing exit", PITCH_TUNNEL_GATE, "z"],
+]) {
+  test(`${name}: jumping in either direction cannot pass through the ceiling or lintel`, () => {
+    for (const fps of [15, 60, 144]) {
+      for (const direction of [-1, 1]) {
+        const start = { x: door.x, z: door.z, [axis]: door[axis] - direction * 0.85 };
+        const yaw = axis === "z" ? direction > 0 ? Math.PI : 0 : direction > 0 ? -Math.PI / 2 : Math.PI / 2;
+        const player = createPlayer([], { ...start, yaw }, () => []);
+        const headerY = floorElevation(roomAt(door.x, door.z), door) + door.height;
+        player.hold("forward", true);
+        player.setRun(true);
+        player.jump();
+        for (let frame = 0; frame < Math.ceil(fps * 1.6); frame += 1) {
+          player.update(1 / fps, yaw);
+          assert.ok(worldY(player) + 2.02 <= stairCeilingAt(player.room(), player.position()) + 1e-5,
+            `${fps} fps, direction ${direction}: keep the full head below the roof`);
+          if (Math.abs(player.position()[axis] - door[axis]) <= 0.46) {
+            assert.ok(worldY(player) + 2.02 <= headerY + 1e-5, "the actual lintel height limits the head");
+          }
+        }
+        assert.ok((player.position()[axis] - door[axis]) * direction > 0.5, "can pass through after landing");
+        settle(player);
+        assert.ok(!player.motion(0).airborne, "ceiling contact must not leave the visitor suspended");
+      }
+    }
+  });
+}
 
 test("guided travel still follows the stairs between the gallery and the stadium", () => {
   const player = createPlayer([], { x: 0, z: 5.6, yaw: 0 }, () => []);

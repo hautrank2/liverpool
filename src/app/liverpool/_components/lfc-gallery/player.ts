@@ -35,6 +35,13 @@ const ATTACKS = {
 
 type AttackKind = keyof typeof ATTACKS;
 
+export type PlayerWorld = {
+  floorAt: (point: Vec2) => number;
+  ceilingAt: (point: Vec2) => number;
+  resolve: typeof resolve;
+  jumpSpeed: number;
+};
+
 type Travel = {
   route: Route;
   travelled: number;
@@ -53,11 +60,16 @@ export const createPlayer = (
   start: Pose,
   dynamicObstacles: () => Obstacle[],
   furniture: Furniture[] = [],
+  world?: PlayerWorld,
 ) => {
   const position: Vec2 = { x: start.x, z: start.z };
   let facing = start.yaw;
-  const floorAt = (point: Vec2) => floorElevation(roomAt(point.x, point.z), point);
-  const terrainAt = (point: Vec2) => roomAt(point.x, point.z) === "anfield" ? anfieldSurface(point) : floorAt(point);
+  const floorAt = world?.floorAt ?? ((point: Vec2) => floorElevation(roomAt(point.x, point.z), point));
+  const terrainAt = (point: Vec2) => !world && roomAt(point.x, point.z) === "anfield" ? anfieldSurface(point) : floorAt(point);
+  const ceilingAt = world?.ceilingAt ?? ((point: Vec2) => stairCeilingAt(roomAt(point.x, point.z), point));
+  const collision = world?.resolve ?? resolveStandMovement;
+  const headFits = (point: Vec2) => Math.max(feetY, terrainAt(point)) + HEAD_CLEARANCE <=
+    ceilingAt(point) + 1e-5;
   // Keep the trajectory in world space when crossing rows at different elevations.
   let feetY = terrainAt(position);
   let verticalSpeed = 0;
@@ -170,8 +182,8 @@ export const createPlayer = (
     const stepAllowance = grounded() ? 0.12 : 0.005;
     let next = position;
     for (let step = 0; step < steps; step += 1) {
-      next = walkFrom(next, dx, dz, collisions, resolveStandMovement,
-        (point) => terrainAt(point) <= feetY + stepAllowance);
+      next = walkFrom(next, dx, dz, collisions, collision,
+        (point) => terrainAt(point) <= feetY + stepAllowance && headFits(point));
     }
     speed = Math.hypot(next.x - position.x, next.z - position.z) / dt;
     position.x = next.x;
@@ -189,7 +201,7 @@ export const createPlayer = (
     const scale = advance / (distance * steps);
     const collisions = blockers();
     for (let step = 0; step < steps; step += 1) {
-      Object.assign(position, walkFrom(position, dx * scale, dz * scale, collisions));
+      Object.assign(position, walkFrom(position, dx * scale, dz * scale, collisions, collision, headFits));
     }
   };
 
@@ -211,7 +223,7 @@ export const createPlayer = (
       facing = yawToward(position, target);
     }
     const room = roomAt(position.x, position.z);
-    verticalSpeed = room === "anfield" ? STAND_JUMP_SPEED : room === "vip" ? VIP_JUMP_SPEED : JUMP_SPEED;
+    verticalSpeed = world?.jumpSpeed ?? (room === "anfield" ? STAND_JUMP_SPEED : room === "vip" ? VIP_JUMP_SPEED : JUMP_SPEED);
   };
 
   return {
@@ -250,7 +262,7 @@ export const createPlayer = (
 
         const support = supportAt(position, feetY + 0.12);
         if (guided || (onGround && Math.abs(support - feetY) <= 0.12)) feetY = support;
-        const ceiling = stairCeilingAt(roomAt(position.x, position.z), position) - HEAD_CLEARANCE;
+        const ceiling = ceilingAt(position) - HEAD_CLEARANCE;
         if (verticalSpeed !== 0 || feetY > support + 1e-5) {
           const nextY = feetY + verticalSpeed * tick - GRAVITY * tick * tick / 2;
           verticalSpeed -= GRAVITY * tick;
@@ -311,7 +323,7 @@ export const createPlayer = (
       stand();
       jumpTarget = null;
       const routeObstacles = [...obstacles, ...furniture.map(({ footprint }) => footprint)];
-      const end = resolve(target.x, target.z, routeObstacles);
+      const end = (world?.resolve ?? resolve)(target.x, target.z, routeObstacles);
       if (instant) {
         position.x = end.x;
         position.z = end.z;

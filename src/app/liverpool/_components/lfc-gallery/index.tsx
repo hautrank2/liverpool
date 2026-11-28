@@ -2,27 +2,14 @@
 
 import {
   ArrowLeft,
-  ChevronDown,
-  ChevronsUp,
-  ChevronUp,
   Crosshair,
   DoorOpen,
-  FastForward,
-  Footprints,
   HelpCircle,
-  List,
   LoaderCircle,
   LocateFixed,
-  RotateCcw,
-  RotateCw,
   Shirt,
-  Zap,
 } from "lucide-react";
 import Link from "next/link";
-import type {
-  MouseEvent as ReactMouseEvent,
-  PointerEvent as ReactPointerEvent,
-} from "react";
 
 import { Button } from "~/components/ui/button";
 import {
@@ -38,14 +25,14 @@ import "~/styles/liverpool.css";
 
 import { AvatarCustomizer } from "./avatar-customizer";
 import { ChatPanel } from "./chat-panel";
-import { ExhibitList } from "./exhibit-list";
 import { FIXTURES_SOURCE } from "./fixtures";
 import { GRAPHICS_OPTIONS } from "./graphics";
 import type { GraphicsQuality } from "./graphics";
 import { useLfcGallery } from "./hook";
 import { InfoCard } from "./info-card";
 import { isBelowGallery } from "./layout";
-import type { MoveKey, RoomId } from "./type";
+import type { RoomId } from "./type";
+import { MoveControls, ShotControls } from "./play-controls";
 
 const STADIUM_DESTINATIONS = [
   ["vip", "VIP Anfield"],
@@ -67,19 +54,6 @@ const ROOM_NAMES: Partial<Record<RoomId, string>> = {
   gym: "Phòng gym",
   recovery: "Phòng hồi phục",
 };
-
-// Run sits above a 3 × 2 pad: jump, forward, punch; turn, back, turn below.
-const MOVE_BUTTONS: {
-  key: MoveKey;
-  label: string;
-  icon: typeof ChevronUp;
-  place: string;
-}[] = [
-  { key: "forward", label: "Đi tới", icon: ChevronUp, place: "col-start-2 row-start-2" },
-  { key: "turnLeft", label: "Xoay trái", icon: RotateCcw, place: "col-start-1 row-start-3" },
-  { key: "back", label: "Lùi lại", icon: ChevronDown, place: "col-start-2 row-start-3" },
-  { key: "turnRight", label: "Xoay phải", icon: RotateCw, place: "col-start-3 row-start-3" },
-];
 
 const CONTROLS = [
   ["Click vào khung 3D", "Bật chế độ ngắm trên máy tính"],
@@ -113,11 +87,9 @@ export const LfcGallery = ({ fromHarbour }: { fromHarbour: boolean }) => {
     walkToHarbour,
     rootRef,
     containerRef,
-    listRef,
     ready,
     error,
     selected,
-    selectedId,
     selectedIndex,
     nearby,
     locked,
@@ -127,10 +99,8 @@ export const LfcGallery = ({ fromHarbour }: { fromHarbour: boolean }) => {
     shot,
     goalScored,
     welcome,
-    listOpen,
     help,
     setHelp,
-    setListOpen,
     customizing,
     previewing,
     avatarStatus,
@@ -147,7 +117,6 @@ export const LfcGallery = ({ fromHarbour }: { fromHarbour: boolean }) => {
     chargeKick,
     toggleLoft,
     interactRestroom,
-    select,
     next,
     previous,
     close,
@@ -160,20 +129,6 @@ export const LfcGallery = ({ fromHarbour }: { fromHarbour: boolean }) => {
   const inVip = room === "vip";
   const downstairs = isBelowGallery(room);
   const stageName = ROOM_NAMES[room] ?? "Phòng triển lãm 3D";
-
-  // Touch buttons keep moving while pressed and stop when the finger lifts or slides off.
-  const holdHandlers = (key: MoveKey) => ({
-    onPointerDown: (event: ReactPointerEvent<HTMLButtonElement>) => {
-      event.preventDefault();
-      hold(key, true);
-    },
-    onPointerUp: () => hold(key, false),
-    onPointerLeave: () => hold(key, false),
-    onPointerCancel: () => hold(key, false),
-    onContextMenu: (event: ReactMouseEvent<HTMLButtonElement>) => {
-      event.preventDefault();
-    },
-  });
 
   return (
     <Dialog open={help} onOpenChange={setHelp}>
@@ -234,17 +189,6 @@ export const LfcGallery = ({ fromHarbour }: { fromHarbour: boolean }) => {
                 <span className="hidden sm:inline">Hướng dẫn</span>
               </Button>
             </DialogTrigger>
-            <Button
-              variant="outline"
-              size="sm"
-              className={cn("md:hidden", previewing && "hidden")}
-              onClick={() => setListOpen(!listOpen)}
-              aria-expanded={listOpen}
-              aria-controls="lfc-exhibit-list"
-            >
-              <List />
-              Hiện vật
-            </Button>
           </div>
         </header>
 
@@ -415,18 +359,7 @@ export const LfcGallery = ({ fromHarbour }: { fromHarbour: boolean }) => {
             )}
 
             {ready && !previewing && !selected && (onPitch || shot.charging) && (
-              <div className="lfc-shot-controls absolute bottom-14 left-3 z-10 w-[calc(100%-11rem)] max-w-52 rounded-xl border border-border bg-background/90 p-3 text-xs md:left-1/2 md:w-52 md:-translate-x-1/2">
-                <div className="mb-2 flex items-center justify-between gap-2">
-                  <Button size="sm" variant="outline" aria-pressed={shot.lofted} onClick={toggleLoft} className="h-7 px-2 text-xs">
-                    {shot.lofted ? "Sút bổng" : "Sút sệt"}<span className="hidden text-muted-foreground md:inline"> · V</span>
-                  </Button>
-                  <span className="tabular-nums">{Math.round(shot.power * 100)}%</span>
-                </div>
-                <div role="progressbar" aria-label="Lực sút" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(shot.power * 100)} className="h-2 overflow-hidden rounded-full bg-muted">
-                  <div className="h-full origin-left rounded-full bg-(--lfc-gold)" style={{ transform: `scaleX(${shot.power})` }} />
-                </div>
-                <p className="mt-2 text-muted-foreground">{shot.charging ? "Thả để sút" : "Giữ chuột phải / K để lên lực"}</p>
-              </div>
+              <ShotControls shot={shot} toggleLoft={toggleLoft} />
             )}
 
             {onPitch && !previewing && (
@@ -464,80 +397,7 @@ export const LfcGallery = ({ fromHarbour }: { fromHarbour: boolean }) => {
             )}
 
             {ready && !selected && !previewing && (
-              <div
-                role="group"
-                aria-label="Di chuyển"
-                className="lfc-move-controls absolute bottom-3 right-3 z-10 grid grid-cols-3 gap-1.5 md:hidden"
-              >
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="lfc-run-button col-span-3 row-start-1 touch-none select-none bg-background dark:bg-background dark:hover:bg-card"
-                  {...holdHandlers("sprint")}
-                >
-                  <FastForward className="-rotate-90" />
-                  Giữ để chạy
-                </Button>
-                <Button
-                  variant="outline"
-                  size="icon"
-                  className="col-start-1 row-start-2 size-11 touch-none select-none bg-background dark:bg-background dark:hover:bg-card"
-                  aria-label="Nhảy"
-                  onClick={jump}
-                >
-                  <ChevronsUp />
-                </Button>
-                <Button
-                  variant="outline"
-                  size="icon"
-                  className="col-start-3 row-start-2 size-11 touch-none select-none bg-background dark:bg-background dark:hover:bg-card"
-                  aria-label="Đấm"
-                  onClick={punch}
-                >
-                  <Zap />
-                </Button>
-                {MOVE_BUTTONS.map(({ key, label, icon: Icon, place }) => (
-                  <Button
-                    key={key}
-                    variant="outline"
-                    size="icon"
-                    className={cn(
-                      "size-11 touch-none select-none bg-background dark:bg-background dark:hover:bg-card",
-                      place,
-                    )}
-                    aria-label={label}
-                    {...holdHandlers(key)}
-                  >
-                    <Icon />
-                  </Button>
-                ))}
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="col-span-3 row-start-4 touch-none select-none bg-background dark:bg-background dark:hover:bg-card"
-                  aria-label="Đá bóng"
-                  onPointerDown={(event) => {
-                    event.preventDefault();
-                    event.currentTarget.setPointerCapture(event.pointerId);
-                    chargeKick(true);
-                  }}
-                  onPointerUp={() => chargeKick(false)}
-                  onPointerCancel={() => chargeKick(false, true)}
-                  onLostPointerCapture={() => chargeKick(false, true)}
-                  onContextMenu={(event) => event.preventDefault()}
-                  onKeyDown={(event) => {
-                    if ((event.key === " " || event.key === "Enter") && !event.repeat) {
-                      event.preventDefault();
-                      chargeKick(true);
-                    }
-                  }}
-                  onKeyUp={(event) => {
-                    if (event.key === " " || event.key === "Enter") { event.preventDefault(); chargeKick(false); }
-                  }}
-                >
-                  <Footprints /> Giữ để sút
-                </Button>
-              </div>
+              <MoveControls hold={hold} jump={jump} punch={punch} chargeKick={chargeKick} />
             )}
 
             {leaving && (
@@ -561,22 +421,11 @@ export const LfcGallery = ({ fromHarbour }: { fromHarbour: boolean }) => {
                   {error ?? (avatarStatus === "loading" ? "Đang tải mô hình nhân vật 3D…" : "Đang chuẩn bị phòng triển lãm 3D…")}
                 </p>
                 {error && <Button onClick={retryScene}>Thử lại ở mức Thấp</Button>}
-                {error && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="md:hidden"
-                    onClick={() => setListOpen(true)}
-                  >
-                    <List />
-                    Mở danh sách hiện vật
-                  </Button>
-                )}
               </div>
             )}
           </section>
 
-          {previewing ? (
+          {previewing && (
             <AvatarCustomizer
               choice={style}
               welcome={!customizing}
@@ -586,14 +435,6 @@ export const LfcGallery = ({ fromHarbour }: { fromHarbour: boolean }) => {
               onDone={customizing ? () => customize(false) : explore}
               onTryKick={tryKick}
             />
-          ) : (
-            <ExhibitList
-              open={listOpen}
-              selectedId={selectedId}
-              listRef={listRef}
-              onSelect={select}
-              onClose={() => setListOpen(false)}
-            />
           )}
         </main>
       </div>
@@ -602,7 +443,7 @@ export const LfcGallery = ({ fromHarbour }: { fromHarbour: boolean }) => {
         <DialogHeader>
           <DialogTitle>Cách tham quan</DialogTitle>
           <DialogDescription>
-            Tự đi dạo hoặc chọn một hiện vật trong danh sách để nhân vật dẫn đường.
+            Tự đi dạo, ngắm và chạm vào hiện vật để xem thông tin. Đánh trúng bảng trận đấu để mở lớn.
           </DialogDescription>
         </DialogHeader>
         <dl className="lfc-help-controls grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
@@ -615,7 +456,7 @@ export const LfcGallery = ({ fromHarbour }: { fromHarbour: boolean }) => {
         </dl>
         <p className="text-xs text-muted-foreground">
           Trên điện thoại: vuốt để nhìn, dùng các nút góc phải để đi, giữ nút
-          trên cùng để chạy tới, hoặc mở “Hiện vật” để chọn nhanh.
+          trên cùng để chạy tới. Chạm vào bảng trận đấu để phóng to.
         </p>
       </DialogContent>
     </Dialog>

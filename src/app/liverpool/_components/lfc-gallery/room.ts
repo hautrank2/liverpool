@@ -9,6 +9,10 @@ import type { Box } from "./type";
 
 type Side = "north" | "south" | "west" | "east";
 
+// Rear faces must sit inside their own room, clear of the shared wall plane.
+// Otherwise the neighbouring room's trim z-fights with this room's wall.
+const WALL_DETAIL_GAP = 0.004;
+
 /** Opening in a wall; `at` is the world x (north/south) or z (west/east). */
 type Opening = { at: number; halfWidth: number; height: number; casing?: "through" | "none" };
 
@@ -101,11 +105,11 @@ const buildWall = (spec: RoomSpec, side: Side, trim: THREE.Material) => {
     clad(length, spec.height, centre, spec.height / 2);
     group.add(
       face,
-      box([length, spec.wainscot, 0.04], [centre, spec.wainscot / 2, 0.02], spec.lower),
-      box([length, 0.05, 0.06], [centre, spec.wainscot, 0.03], trim),
-      box([length, 0.08, 0.06], [centre, spec.height - 0.2, 0.03], trim),
+      box([length, spec.wainscot, 0.04], [centre, spec.wainscot / 2, 0.02 + WALL_DETAIL_GAP], spec.lower),
+      box([length, 0.05, 0.06], [centre, spec.wainscot, 0.03 + WALL_DETAIL_GAP], trim),
+      box([length, 0.08, 0.06], [centre, spec.height - 0.2, 0.03 + WALL_DETAIL_GAP], trim),
       box([length, 0.13, 0.065], [centre, 0.065, 0.04], spec.lower),
-      box([length, 0.11, 0.16], [centre, spec.height - 0.06, 0.08], spec.ceiling),
+      box([length, 0.11, 0.16], [centre, spec.height - 0.06, 0.08 + WALL_DETAIL_GAP], spec.ceiling),
     );
     for (let x = from + 1.2; x < to - 0.1; x += 1.2) {
       group.add(box([0.018, spec.wainscot - 0.2, 0.018], [x, spec.wainscot / 2, 0.047], trim));

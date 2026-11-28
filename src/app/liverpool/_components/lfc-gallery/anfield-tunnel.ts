@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { ANFIELD_GATE, ANFIELD_LEVEL, ANFIELD_STAIR_FLIGHT, ANFIELD_TUNNEL, floorElevation, LOWER_ELEVATION } from "./layout";
 import type { Surfaces } from "./surfaces";
 import type { Painter } from "./textures";
+import type { Obstacle } from "./type";
 
 export const createAnfieldTunnel = (painter: Painter, surfaces: Surfaces) => {
   const group = new THREE.Group();
@@ -11,6 +12,7 @@ export const createAnfieldTunnel = (painter: Painter, surfaces: Surfaces) => {
   const { x } = ANFIELD_GATE;
   const { top, bottom, steps } = ANFIELD_STAIR_FLIGHT;
   const width = maxX - minX;
+  const obstacles: Obstacle[] = [];
   const finish = (color: string, roughness = 0.86) => new THREE.MeshStandardMaterial({ color, roughness });
   const plaster = surfaces.material("plaster", "#b4ada5", 2);
   const roof = finish("#302c35");
@@ -73,5 +75,56 @@ export const createAnfieldTunnel = (painter: Painter, surfaces: Surfaces) => {
   sign.position.set(x, ANFIELD_LEVEL + height + 0.2, maxZ + 0.091);
   group.add(sign);
 
-  return { group, lamps };
+  // A thick stadium frontage surrounds a real opening, rather than a floating frame.
+  const brick = surfaces.material("concrete", "#8a453a", 1);
+  const mortar = surfaces.material("concrete", "#a18b76", 1);
+  const coping = surfaces.material("concrete", "#c9c2ae", 1);
+  const wallTop = 5.25;
+  const wallMinX = x - 11;
+  const wallMaxX = x + 9;
+  const wallZ = maxZ + 0.06;
+  const portal = new THREE.Group();
+  portal.name = "anfield-stadium-entrance-wall";
+  group.add(portal);
+  const wall = (from: number, to: number, bottom: number, top: number) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(to - from, top - bottom, 0.65), mortar);
+    mesh.position.set((from + to) / 2, ANFIELD_LEVEL + (top + bottom) / 2, wallZ);
+    portal.add(mesh);
+  };
+  wall(wallMinX, minX, 0, wallTop);
+  wall(maxX, wallMaxX, 0, wallTop);
+  wall(minX, maxX, height, wallTop);
+  const bricks: THREE.Matrix4[] = [];
+  const brickMatrix = new THREE.Matrix4();
+  for (let row = 0; row < 23; row += 1) {
+    const y = 0.12 + row * 0.225;
+    for (let column = 0; column < 38; column += 1) {
+      const cx = wallMinX + 0.28 + column * 0.52 + (row % 2) * 0.25;
+      if (cx + 0.25 > wallMaxX || (cx + 0.25 > minX && cx - 0.25 < maxX && y < height + 0.11)) continue;
+      bricks.push(brickMatrix.makeTranslation(cx, ANFIELD_LEVEL + y, wallZ + 0.34).clone());
+    }
+  }
+  const masonry = new THREE.InstancedMesh(new THREE.BoxGeometry(0.49, 0.2, 0.08), brick, bricks.length);
+  masonry.name = "anfield-entrance-brickwork";
+  bricks.forEach((matrix, index) => masonry.setMatrixAt(index, matrix));
+  portal.add(masonry);
+  for (const cx of [wallMinX + 0.25, minX - 0.2, maxX + 0.2, wallMaxX - 0.25]) {
+    const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.4, wallTop + 0.2, 0.9), coping);
+    pillar.position.set(cx, ANFIELD_LEVEL + (wallTop + 0.2) / 2, wallZ + 0.04);
+    portal.add(pillar);
+  }
+  const cap = new THREE.Mesh(new THREE.BoxGeometry(wallMaxX - wallMinX + 0.3, 0.22, 0.94), coping);
+  cap.position.set((wallMinX + wallMaxX) / 2, ANFIELD_LEVEL + wallTop + 0.11, wallZ);
+  portal.add(cap);
+  const plaque = new THREE.Mesh(new THREE.BoxGeometry(7, 1.18, 0.16), trim);
+  plaque.position.set(x, ANFIELD_LEVEL + 4.45, wallZ + 0.5);
+  portal.add(plaque);
+  const identity = new THREE.Mesh(new THREE.PlaneGeometry(6.6, 0.95),
+    new THREE.MeshBasicMaterial({ map: painter.sign("THIS IS ANFIELD"), toneMapped: false }));
+  identity.position.set(x, ANFIELD_LEVEL + 4.45, wallZ + 0.59);
+  portal.add(identity);
+  for (const [from, to] of [[wallMinX, minX], [maxX, wallMaxX]]) {
+    obstacles.push({ kind: "box", height: wallTop, minX: from, maxX: to, minZ: wallZ - 0.325, maxZ: wallZ + 0.325 });
+  }
+  return { group, lamps, obstacles };
 };

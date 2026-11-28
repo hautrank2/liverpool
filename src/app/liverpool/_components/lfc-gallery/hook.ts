@@ -54,7 +54,6 @@ export const useLfcGallery = (fromHarbour: boolean) => {
   const graphicsRef = useRef<GraphicsQuality | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
-  const listRef = useRef<HTMLElement>(null);
   const handleRef = useRef<GalleryHandle | null>(null);
   // Whether the scene is showing the avatar preview instead of the gallery.
   const previewRef = useRef(false);
@@ -71,7 +70,6 @@ export const useLfcGallery = (fromHarbour: boolean) => {
   const [restroom, setRestroom] = useState<RestroomPrompt | null>(null);
   const [shot, setShot] = useState<ShotState>({ charging: false, power: 0, lofted: false });
   const [welcome, setWelcome] = useState(!fromHarbour);
-  const [listOpen, setListOpen] = useState(false);
   const [help, setHelp] = useState(false);
   const [customizing, setCustomizing] = useState(false);
   const [style, setStyle] = useState(DEFAULT_VISITOR_STYLE);
@@ -85,7 +83,6 @@ export const useLfcGallery = (fromHarbour: boolean) => {
 
   const customize = (active: boolean) => {
     setCustomizing(active);
-    if (active) setListOpen(false);
   };
 
   const changeStyle = <K extends keyof VisitorStyle>(key: K, value: VisitorStyle[K]) => {
@@ -106,7 +103,6 @@ export const useLfcGallery = (fromHarbour: boolean) => {
   const showDetails = (id: string) => {
     setState((current) => ({ ...current, selectedId: id }));
     setWelcome(false);
-    setListOpen(false);
   };
 
   const select = (id: string) => {
@@ -148,7 +144,6 @@ export const useLfcGallery = (fromHarbour: boolean) => {
 
   const walkToStadium = (destination: StadiumDestination) => {
     setWelcome(false);
-    setListOpen(false);
     close();
     handleRef.current?.walkToStadium(destination);
   };
@@ -260,7 +255,7 @@ export const useLfcGallery = (fromHarbour: boolean) => {
         if (cancelled) return;
         setState((current) => ({
           ...current,
-          error: "Trình duyệt không dựng được phòng 3D (cần WebGL). Bạn vẫn xem được mọi hiện vật trong danh sách.",
+          error: "Trình duyệt không dựng được phòng 3D (cần WebGL). Hãy thử mở lại ở mức Thấp.",
         }));
       }
     };
@@ -283,9 +278,8 @@ export const useLfcGallery = (fromHarbour: boolean) => {
     const captured = document.pointerLockElement;
     if (captured && containerRef.current?.contains(captured)) document.exitPointerLock();
     if (captured || state.locked) return;
-    setListOpen(false);
     setWelcome(false);
-    if (state.selectedId || listOpen || welcome) close();
+    if (state.selectedId || welcome) close();
   });
 
   useEffect(() => {
@@ -293,14 +287,6 @@ export const useLfcGallery = (fromHarbour: boolean) => {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
-
-  // Keep the highlighted list entry visible as the tour moves on.
-  useEffect(() => {
-    if (!state.selectedId) return;
-    listRef.current
-      ?.querySelector(`[data-exhibit-id="${state.selectedId}"]`)
-      ?.scrollIntoView({ block: "nearest" });
-  }, [state.selectedId]);
 
   const selected = exhibitById(state.selectedId);
   // The first screen doubles as the kit editor, so the visitor sees their shirt.
@@ -339,7 +325,6 @@ export const useLfcGallery = (fromHarbour: boolean) => {
     },
     rootRef,
     containerRef,
-    listRef,
     ...state,
     goalScored,
     furniture,
@@ -349,10 +334,8 @@ export const useLfcGallery = (fromHarbour: boolean) => {
     selectedIndex: selected ? EXHIBITS.indexOf(selected) : -1,
     nearby: exhibitById(state.nearbyId),
     welcome: setup,
-    listOpen,
     help,
     setHelp,
-    setListOpen,
     customizing,
     previewing,
     avatarStatus,

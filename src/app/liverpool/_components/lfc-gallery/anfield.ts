@@ -18,6 +18,7 @@ import {
   ANFIELD_WIDTH,
   anfieldAisleLength,
   anfieldAisleRise,
+  anfieldCanopy,
   anfieldRowLimits,
   anfieldStandAt,
   anfieldStandPoint,
@@ -47,7 +48,7 @@ const mergeParts = (parts: THREE.BufferGeometry[]) => {
   return geometry;
 };
 
-export const createAnfield = (painter: Painter, surfaces: Surfaces, staged = false) => {
+export const createAnfield = (painter: Painter, surfaces: Surfaces, staged = false, bannerContainer?: HTMLElement, onBoardOpen?: () => void) => {
   const group = new THREE.Group();
   group.name = "lfc-anfield-bowl";
   group.position.set(ANFIELD_CENTRE.x, ANFIELD_LEVEL, ANFIELD_CENTRE.z);
@@ -155,7 +156,7 @@ export const createAnfield = (painter: Painter, surfaces: Surfaces, staged = fal
   const distantSeatMaterial = new THREE.MeshLambertMaterial();
   const matrix = new THREE.Matrix4();
   const seatColours = ["#ad182d", "#b91c32", "#a3172b", "#bf2035"].map((colour) => new THREE.Color(colour));
-  const buildStand = (stand: AnfieldStand) => {
+  function* buildStand(stand: AnfieldStand) {
     const { name, yaw, width } = stand;
     const tunnel = name === "Main Stand";
     const clearance = standClearance(stand);
@@ -243,6 +244,7 @@ export const createAnfield = (painter: Painter, surfaces: Surfaces, staged = fal
         }
         rise = row.height + ANFIELD_STAND_ROW.rise;
         depth = row.depth + ANFIELD_STAND_ROW.depth;
+        yield;
       }
       terrace(0.7, 0.65, rise - 0.1, depth - 0.15, fascia);
       terrace(rise - ANFIELD_STAND_ROW.rise, ANFIELD_STAND_ROW.tierGap + 0.02,
@@ -265,6 +267,7 @@ export const createAnfield = (painter: Painter, surfaces: Surfaces, staged = fal
       near.visible = false;
       seatDetails.push({ section, near, far, bounds: near.boundingBox! });
       section.add(near, far);
+      yield;
     }
     const aisle = createAnfieldAisle(stand, aisleConcrete);
     section.add(aisle.group);
@@ -287,8 +290,8 @@ export const createAnfield = (painter: Painter, surfaces: Surfaces, staged = fal
         box(section, 0.07, 1, 0.07, right, anfieldAisleRise(depth) + 0.44, depth, fascia);
       }
     }
-    const canopyY = rise + (tunnel ? 8.1 : 2.1);
-    box(section, width + 1, 0.64, depth * 0.67, 0, canopyY, depth * 0.7, roof);
+    const canopyY = anfieldCanopy(stand).height;
+    box(section, width + 1, 0.64, depth * 0.67, 0, canopyY, depth * 0.7, roof).name = "lfc-stand-roof";
     const trusses: THREE.BufferGeometry[] = [];
     const beam = (a: THREE.Vector3, b: THREE.Vector3, radius: number) => {
       const geometry = new THREE.CylinderGeometry(radius, radius, a.distanceTo(b), 8);
@@ -311,6 +314,7 @@ export const createAnfield = (painter: Painter, surfaces: Surfaces, staged = fal
           minZ: depth - 0.14, maxZ: depth + 0.14 })) base = Math.max(base, room.maxY);
       }
       if (base < canopyY) beam(new THREE.Vector3(x, base, depth), new THREE.Vector3(x, canopyY, depth), 0.14);
+      yield;
     }
     const structure = new THREE.Mesh(mergeParts(trusses), steel);
     section.add(structure);
@@ -329,18 +333,24 @@ export const createAnfield = (painter: Painter, surfaces: Surfaces, staged = fal
     label.position.set(0, canopyY + 0.1, depth * 0.365 - 0.01);
     section.add(label);
     if (name === "Dalglish Stand") {
-      matchBoard = createMatchBoard(painter);
+      matchBoard = createMatchBoard(painter, bannerContainer, onBoardOpen);
       matchBoard.group.rotation.y = Math.PI;
       matchBoard.group.position.set(0, canopyY - 3.7, depth * 0.365 - 0.32);
       section.add(matchBoard.group);
     }
     prepareSurfaces(section);
-  };
+  }
 
-  let nextStand = 0;
-  const buildNextStand = () => {
-    if (nextStand < ANFIELD_STANDS.length) buildStand(ANFIELD_STANDS[nextStand++]);
-    return nextStand === ANFIELD_STANDS.length;
+  function* buildStands() {
+    for (const stand of ANFIELD_STANDS) yield* buildStand(stand);
+  }
+  const construction = buildStands();
+  const buildNextPart = (budgetMs = 3) => {
+    const start = performance.now();
+    do {
+      if (construction.next().done) return true;
+    } while (performance.now() - start < budgetMs);
+    return false;
   };
 
   // Corner flags and recessed perimeter advertising establish pitch scale.
@@ -361,7 +371,7 @@ export const createAnfield = (painter: Painter, surfaces: Surfaces, staged = fal
     box(group, 7.7, 0.65, 0.12, x, 0.34, halfWidth + 3.9, ad);
   }
   prepareSurfaces(group);
-  if (!staged) while (!buildNextStand()) { /* Finish the bowl for synchronous callers. */ }
+  if (!staged) while (!buildNextPart()) { /* Finish the bowl for synchronous callers. */ }
   const goalTint = white.color.clone();
   const updateGoal = ({ frame, net, remaining }: (typeof goals)[number]) => {
     const glow = Math.min(1, remaining / 0.65);
@@ -372,7 +382,7 @@ export const createAnfield = (painter: Painter, surfaces: Surfaces, staged = fal
   return {
     group,
     obstacles,
-    buildNextStand,
+    buildNextPart,
     seatNear: (position: Vec2) => {
       const spot = anfieldStandAt(position);
       if (!spot?.row) return null;
@@ -390,7 +400,7 @@ export const createAnfield = (painter: Painter, surfaces: Surfaces, staged = fal
     cameraFloors,
     dispose: () => {
       matchBoard?.dispose();
-      if (nextStand === 0) {
+      if (seatDetails.length === 0) {
         seatGeometry.dispose();
         distantSeatGeometry.dispose();
         seatMaterial.dispose();
@@ -398,8 +408,18 @@ export const createAnfield = (painter: Painter, surfaces: Surfaces, staged = fal
       }
     },
     celebrate: (index: number) => { goals[index].remaining = 1.4; },
-    update: (dt: number, camera: THREE.Camera, seatRange: number) => {
-      matchBoard?.update();
+    hideBanner: () => matchBoard?.hideBanner(),
+    openMatchBoard: () => matchBoard?.open(),
+    hitMatchBoard: (raycaster: THREE.Raycaster) => {
+      if (!matchBoard || !group.visible) return null;
+      const far = raycaster.far;
+      raycaster.far = 215;
+      const hit = raycaster.intersectObject(matchBoard.screen, false)[0] ?? null;
+      raycaster.far = far;
+      return hit;
+    },
+    update: (dt: number, camera: THREE.Camera, seatRange: number, bannerVisible = true) => {
+      matchBoard?.update(camera, bannerVisible);
       let currentStand: THREE.Group | undefined;
       for (const { section, near, far, bounds } of seatDetails) {
         if (section !== currentStand) {
