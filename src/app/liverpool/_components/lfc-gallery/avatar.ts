@@ -27,6 +27,8 @@ export type AvatarLook = {
 
 /** Everything the rig needs to pose the avatar for one frame. */
 export type AvatarMotion = {
+  /** Greeting progress, 0–1. */
+  wave?: number;
   /** Ground speed in m/s; drives stride length. */
   speed: number;
   /** Stride phase in radians. */
@@ -246,6 +248,11 @@ export const createAvatar = (look: AvatarLook, shadowMap: THREE.Texture): Avatar
         armLeft.rotation.z = 0.38 * extension;
         armRight.rotation.z = -0.38 * extension;
         torso.rotation.x = -0.19 * extension;
+      }
+
+      if (motion.wave !== undefined && motion.wave < 1) {
+        const lift = Math.min(1, motion.wave * 8, (1 - motion.wave) * 8);
+        armRight.rotation.set(0.2, 0, (-2.4 + Math.sin(motion.wave * Math.PI * 12) * 0.25) * lift);
       }
 
       if (stagger > 0) {

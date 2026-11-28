@@ -137,7 +137,7 @@ const STORAGE_KEY = "lfc-visitor-style-v1";
 const readOption = <T extends Record<string, unknown>>(options: T, value: unknown, fallback: keyof T): keyof T =>
   typeof value === "string" && Object.hasOwn(options, value) ? value as keyof T : fallback;
 
-const validateVisitorStyle = (value: unknown): VisitorStyle => {
+export const validateVisitorStyle = (value: unknown): VisitorStyle => {
   const defaults = DEFAULT_VISITOR_STYLE;
   if (typeof value !== "object" || value === null || Array.isArray(value)) return defaults;
   const data = value as Record<string, unknown>;

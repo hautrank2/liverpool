@@ -2,6 +2,7 @@ import type { Ref } from "react";
 
 import type { GraphicsPreset, GraphicsQuality } from "./graphics";
 import type { VisitorPreview, VisitorStyle } from "./visitor-style";
+import type { SocialState } from "./social-types";
 
 export type Vec2 = { x: number; z: number };
 
@@ -142,6 +143,7 @@ export type ShotState = { charging: boolean; power: number; lofted: boolean };
 export type Pose = { x: number; z: number; yaw: number };
 
 export type GallerySceneOptions = {
+  onSocialChange: (state: SocialState) => void;
   container: HTMLDivElement;
   fonts: GalleryFonts;
   fontsReady: Promise<void>;
@@ -167,6 +169,8 @@ export type GallerySceneOptions = {
 };
 
 export type GalleryHandle = {
+  sendChat: (text: string) => Promise<void>;
+  greet: () => Promise<void>;
   ready: Promise<void>;
   previewReady: Promise<void>;
   setGraphics: (quality: GraphicsQuality) => void;

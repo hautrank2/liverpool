@@ -37,6 +37,7 @@ import { cn } from "~/lib/utils";
 import "~/styles/liverpool.css";
 
 import { AvatarCustomizer } from "./avatar-customizer";
+import { ChatPanel } from "./chat-panel";
 import { ExhibitList } from "./exhibit-list";
 import { FIXTURES_SOURCE } from "./fixtures";
 import { GRAPHICS_OPTIONS } from "./graphics";
@@ -101,6 +102,9 @@ const CONTROLS = [
 
 export const LfcGallery = ({ fromHarbour }: { fromHarbour: boolean }) => {
   const {
+    social,
+    sendChat,
+    greet,
     graphics,
     graphicsLevel,
     changeGraphics,
@@ -265,6 +269,8 @@ export const LfcGallery = ({ fromHarbour }: { fromHarbour: boolean }) => {
                 Xem trước 3D · Kéo để xoay
               </p>
             )}
+
+            {ready && !previewing && <ChatPanel social={social} send={sendChat} greet={greet} />}
             {previewing && avatarStatus && (
               <p role="status" className="pointer-events-none absolute inset-x-3 bottom-3 mx-auto w-fit rounded-lg border border-border bg-background/85 px-3 py-2 text-xs">
                 {avatarStatus === "loading" ? "Đang tải mẫu nhân vật…" : "Chưa tải được mẫu 3D. Chọn lại mẫu để thử lại."}
@@ -348,7 +354,7 @@ export const LfcGallery = ({ fromHarbour }: { fromHarbour: boolean }) => {
                 href={FIXTURES_SOURCE}
                 target="_blank"
                 rel="noreferrer"
-                className="absolute bottom-3 left-3 z-10 rounded-full border border-border bg-background dark:bg-background dark:hover:bg-card px-3 py-1.5 text-xs underline underline-offset-2"
+                className="absolute bottom-24 left-3 z-10 rounded-full border border-border bg-background dark:bg-background dark:hover:bg-card px-3 py-1.5 text-xs underline underline-offset-2"
               >
                 Lịch đấu Liverpool FC
               </a>
@@ -409,7 +415,7 @@ export const LfcGallery = ({ fromHarbour }: { fromHarbour: boolean }) => {
             )}
 
             {ready && !previewing && !selected && (onPitch || shot.charging) && (
-              <div className="lfc-shot-controls absolute bottom-3 left-3 z-10 w-[calc(100%-11rem)] max-w-52 rounded-xl border border-border bg-background/90 p-3 text-xs md:bottom-14 md:left-1/2 md:w-52 md:-translate-x-1/2">
+              <div className="lfc-shot-controls absolute bottom-14 left-3 z-10 w-[calc(100%-11rem)] max-w-52 rounded-xl border border-border bg-background/90 p-3 text-xs md:left-1/2 md:w-52 md:-translate-x-1/2">
                 <div className="mb-2 flex items-center justify-between gap-2">
                   <Button size="sm" variant="outline" aria-pressed={shot.lofted} onClick={toggleLoft} className="h-7 px-2 text-xs">
                     {shot.lofted ? "Sút bổng" : "Sút sệt"}<span className="hidden text-muted-foreground md:inline"> · V</span>

@@ -26,7 +26,7 @@ type FanSpec = {
   look: Partial<AvatarLook> & { number: string };
 };
 
-// Stand-ins for other visitors until the gallery gets a multiplayer mode.
+// Ambient NPC visitors; live participants are managed separately by social.ts.
 const FANS: FanSpec[] = [
   { id: "fan-kop", name: "Fan Kop", home: { x: -6.2, z: 6.3 }, lookAt: ANFIELD_TABLE, look: { number: "7", hair: "#3a2414" } },
   { id: "fan-hanoi", name: "Scouser Hà Nội", home: { x: -8.6, z: -2.6 }, lookAt: { x: -12, z: -2.6 }, look: { number: "8", skin: "#d9a982" } },

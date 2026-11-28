@@ -1,5 +1,6 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { EMPTY_SOCIAL } from "./social-types";
 
 import { EXHIBITS, exhibitById } from "./exhibits";
 import { DEFAULT_GRAPHICS, readGraphics, saveGraphics } from "./graphics";
@@ -43,6 +44,7 @@ const prefersReducedMotion = () =>
   window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 export const useLfcGallery = (fromHarbour: boolean) => {
+  const [social, setSocial] = useState(EMPTY_SOCIAL);
   const router = useRouter();
   const [graphics, setGraphics] = useState<GraphicsQuality>(DEFAULT_GRAPHICS);
   const [graphicsLevel, setGraphicsLevel] = useState<GraphicsPreset | null>(null);
@@ -216,6 +218,7 @@ export const useLfcGallery = (fromHarbour: boolean) => {
         setGraphics(initialGraphics);
         setStyle(initialStyle);
         handle = createGalleryScene({
+          onSocialChange: setSocial,
           container,
           fonts,
           fontsReady,
@@ -309,6 +312,15 @@ export const useLfcGallery = (fromHarbour: boolean) => {
   useEffect(() => onPreview(previewing), [previewing]);
 
   return {
+    social,
+    sendChat: async (text: string) => {
+      if (!handleRef.current) throw new Error("Chưa sẵn sàng kết nối.");
+      await handleRef.current.sendChat(text);
+    },
+    greet: async () => {
+      if (!handleRef.current) throw new Error("Chưa sẵn sàng kết nối.");
+      await handleRef.current.greet();
+    },
     graphics,
     graphicsLevel,
     changeGraphics,

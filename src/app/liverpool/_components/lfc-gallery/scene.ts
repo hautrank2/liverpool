@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
 
 import { createFans } from "./actors";
+import { createSocial } from "./social";
 import { createAnfield } from "./anfield";
 import { createAvatar, createGroundMarker } from "./avatar";
 import { createBalls } from "./balls";
@@ -156,6 +157,7 @@ const disposeTree = (root: THREE.Object3D) => {
 };
 
 export const createGalleryScene = ({
+  onSocialChange,
   container,
   fonts,
   fontsReady,
@@ -398,6 +400,7 @@ export const createGalleryScene = ({
     number: initialStyle.number,
   }, contactShadow);
   avatar.style(initialStyle);
+  const social = createSocial(scene, fonts.body, contactShadow, onSocialChange);
   const marker = createGroundMarker();
   marker.group.traverse((object) => object.layers.set(DECOR_LAYER));
   scene.add(avatar.root, marker.group);
@@ -1163,6 +1166,8 @@ export const createGalleryScene = ({
     avatar.setHeight(player.height());
     avatar.body.rotation.y = player.facing();
     avatar.pose(player.motion(elapsed), dt);
+    social.update({ x: position.x, y: elevation + player.height(), z: position.z,
+      yaw: player.facing(), style: visitorStyle, motion: player.motion(elapsed) }, dt);
     marker.group.position.set(position.x, elevation, position.z);
     marker.group.rotation.y = player.facing();
 
@@ -1217,6 +1222,8 @@ export const createGalleryScene = ({
 
   return {
     ready,
+    sendChat: social.send,
+    greet: social.greet,
     previewReady,
     setGraphics: (next) => {
       quality = next;
@@ -1260,6 +1267,7 @@ export const createGalleryScene = ({
       previewKick = null;
       drag = null;
       if (active) {
+        social.pause();
         if (document.pointerLockElement === canvas) document.exitPointerLock();
         player.release();
         previewFrame = "kit";
@@ -1300,6 +1308,7 @@ export const createGalleryScene = ({
     toggleLoft,
     interactRestroom,
     dispose: () => {
+      social.dispose();
       disposed = true;
       completePreviewFrame();
       finishFirstFrame?.();
